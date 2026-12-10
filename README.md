@@ -58,11 +58,15 @@ or you change them in `hassframe.cfg`.
 
 | Type | Entity ID | Settings |
 |---|---|---|
-| Dropdown | `input_select.pocketbook_ausrichtung` | Options exactly: `Hochformat`, `Querformat`, `Hochformat (gedreht)`, `Querformat (gedreht)` |
+| Dropdown | `input_select.pocketbook_ausrichtung` | Exactly these four options (portrait, landscape, portrait rotated, landscape rotated): `Hochformat`, `Querformat`, `Hochformat (gedreht)`, `Querformat (gedreht)` |
 | Toggle | `input_boolean.pocketbook_licht` | Front light on/off |
 | Number | `input_number.pocketbook_helligkeit` | 1–100, unit % |
 | Number | `input_number.pocketbook_intervall` | 1–60, unit min: how often all values are reloaded |
 | Number | `input_number.pocketbook_lichtabfrage` | 5–600, unit s: how often light and settings are checked (15 is a good value) |
+
+The default entity IDs are German (*Ausrichtung* = orientation, *Licht* = light, *Helligkeit* = brightness,
+*Intervall* = interval, *Lichtabfrage* = light poll; the app's own sensors: *Akku* = battery, *lädt* = charging). You can use any IDs: set them in `hassframe.cfg`.
+The option texts of the orientation dropdown must stay as listed, because the app and the designer look for them.
 
 Tip: when you create a helper, the name determines the entity ID. So name it e.g. `pocketbook_licht` first and rename it afterwards.
 
@@ -117,10 +121,12 @@ PocketBook has no autostart. After restarting the reader, start the app again by
 
 Open *Pocketbook → Designer* in HA:
 
-- Use **Hochformat / Querformat** to switch the page you are editing. **Gerät zeigt** sets what the device shows.
+- The tabs **Hochformat** (portrait) and **Querformat** (landscape) switch the page you are editing.
+  The dropdown **Gerät zeigt** (device shows) sets which orientation the device displays.
 - Click an empty cell to add a widget. Drag widgets to move them, and use the corner handle to resize them.
   Keyboard: arrows move, Shift+arrows resize, Del deletes.
-- **Speichern** (save) stores both layouts. The device picks them up at its next refresh.
+- **Speichern** (save) stores both layouts, **Verwerfen** (discard) undoes unsaved changes.
+  The device picks up the saved layouts at its next refresh.
 
 ### 7. Optional: low-battery notification
 
@@ -157,13 +163,13 @@ they are missing until the next report (at most 5 minutes later).
 
 ## Troubleshooting
 
-| Message on the display | Cause |
-|---|---|
-| `HTTP 401` | Token is wrong or has been deleted |
-| `Verbindung fehlgeschlagen` | Wrong URL/IP, or Wi-Fi is off |
-| `https nicht verfügbar` / `WebSocket nicht verfügbar` | Use `http://IP:8123` instead of https |
-| `Noch kein Layout` | Save once in the designer; check `dashboard` in `hassframe.cfg` |
-| Designer: "Custom element doesn't exist" | Resource missing or browser cache: increase `?v=`, reload with Ctrl+Shift+R |
+| Message on the display | Meaning | Fix |
+|---|---|---|
+| `HTTP 401` | Not authorized | Token is wrong or has been deleted |
+| `Verbindung fehlgeschlagen` | Connection failed | Wrong URL/IP, or Wi-Fi is off |
+| `https nicht verfügbar` / `WebSocket nicht verfügbar` | https / WebSocket not available | Use `http://IP:8123` instead of https |
+| `Noch kein Layout` | No layout yet | Save once in the designer; check `dashboard` in `hassframe.cfg` |
+| Designer: "Custom element doesn't exist" | The card is not loaded | Resource missing or browser cache: increase `?v=`, reload with Ctrl+Shift+R |
 
 Battery life: the app keeps the reader awake. On battery, one charge lasts a few days.
 For a picture frame, use a USB power supply.
