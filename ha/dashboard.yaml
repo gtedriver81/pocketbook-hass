@@ -1,0 +1,70 @@
+# hassframe – Beispiel-Dashboard.
+# Einstellungen → Dashboards → Dashboard hinzufügen → "Neues Dashboard von Grund auf",
+# Titel "Pocketbook", URL "pocketbook-display" (muss zu "dashboard" in hassframe.cfg passen).
+# Dann im Dashboard: ⋮ → Bearbeiten → ⋮ → Raw-Konfigurationseditor → diesen Inhalt einfügen.
+views:
+  - title: Pocketbook
+    path: pocketbook
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Gerät
+            icon: mdi:book-open-variant
+          - type: tile
+            entity: input_boolean.pocketbook_licht
+            name: Beleuchtung
+            features: [{ type: toggle }]
+            grid_options: { columns: 6 }
+          - type: tile
+            entity: input_number.pocketbook_helligkeit
+            name: Helligkeit
+            features: [{ type: numeric-input, style: slider }]
+            grid_options: { columns: 6 }
+          - type: tile
+            entity: input_number.pocketbook_intervall
+            name: Aktualisierung alle
+            icon: mdi:update
+            features: [{ type: numeric-input, style: slider }]
+            grid_options: { columns: 6 }
+          - type: tile
+            entity: input_number.pocketbook_lichtabfrage
+            name: Licht prüfen alle
+            icon: mdi:lightbulb-auto
+            features: [{ type: numeric-input, style: slider }]
+            grid_options: { columns: 6 }
+          - type: tile
+            entity: sensor.pocketbook_akku
+            name: Akku
+            features: [{ type: trend-graph, hours_to_show: 48 }]
+            grid_options: { columns: 6 }
+          - type: tile
+            entity: binary_sensor.pocketbook_ladt
+            name: Lädt
+            grid_options: { columns: 6 }
+      - type: grid
+        cards:
+          - type: heading
+            heading: Auf dem Display
+            icon: mdi:monitor-dashboard
+          - type: tile
+            entity: input_select.pocketbook_ausrichtung
+            name: Ausrichtung
+            features: [{ type: select-options }]
+            grid_options: { columns: 12 }
+          - type: shortcut
+            label: Designer öffnen
+            icon: mdi:pencil-ruler
+            tap_action: { action: navigate, navigation_path: /pocketbook-display/designer }
+            grid_options: { columns: 12 }
+  - title: Designer
+    path: designer
+    icon: mdi:pencil-ruler
+    type: panel
+    cards:
+      - type: custom:hassframe-designer
+        # Optional, falls deine Helfer anders heißen:
+        # orientation_entity: input_select.pocketbook_ausrichtung
+        # battery_entity: sensor.pocketbook_akku

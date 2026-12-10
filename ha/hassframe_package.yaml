@@ -1,0 +1,50 @@
+# hassframe – Helfer für Home Assistant als "Package".
+#
+# Nur nötig, wenn du die Helfer nicht über die Oberfläche anlegen willst
+# (Einstellungen → Geräte & Dienste → Helfer). Packages einschalten in configuration.yaml:
+#
+#   homeassistant:
+#     packages: !include_dir_named packages
+#
+# und diese Datei nach /config/packages/hassframe.yaml kopieren, dann HA neu starten.
+# Die Entitäts-IDs müssen zu hassframe.cfg passen (Standardwerte siehe hassframe.cfg.example).
+
+input_select:
+  pocketbook_ausrichtung:
+    name: PocketBook Ausrichtung
+    icon: mdi:phone-rotate-landscape
+    options:            # genau diese Texte erwartet die App
+      - Hochformat
+      - Querformat
+      - Hochformat (gedreht)
+      - Querformat (gedreht)
+
+input_boolean:
+  pocketbook_licht:
+    name: PocketBook Licht
+    icon: mdi:lightbulb
+
+input_number:
+  pocketbook_helligkeit:
+    name: PocketBook Helligkeit
+    icon: mdi:brightness-6
+    min: 1
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+  pocketbook_intervall:
+    name: PocketBook Aktualisierung
+    icon: mdi:update
+    min: 1
+    max: 60
+    step: 1
+    initial: 1
+    unit_of_measurement: min
+  pocketbook_lichtabfrage:
+    name: PocketBook Lichtabfrage
+    icon: mdi:lightbulb-auto
+    min: 5
+    max: 600
+    step: 5
+    initial: 15
+    unit_of_measurement: s

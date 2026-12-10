@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "footer": true,
+  "portrait": {
+    "cols": 6, "rows": 10,
+    "widgets": [
+      {"id": "uhr", "type": "clock", "x": 0, "y": 0, "w": 6, "h": 2, "date": true},
+      {"id": "wetter", "type": "weather", "x": 0, "y": 2, "w": 6, "h": 2, "entity": "weather.home"},
+      {"id": "vorhersage", "type": "forecast", "x": 0, "y": 4, "w": 6, "h": 2, "entity": "weather.home", "days": 5},
+      {"id": "aussen", "type": "entity", "x": 0, "y": 6, "w": 2, "h": 2, "entity": "sensor.outdoor_temperature", "name": "Außen"},
+      {"id": "schlafzimmer", "type": "entity", "x": 2, "y": 6, "w": 2, "h": 2, "entity": "sensor.bedroom_temperature", "name": "Schlafzimmer"},
+      {"id": "feuchte", "type": "entity", "x": 4, "y": 6, "w": 2, "h": 2, "entity": "sensor.bedroom_humidity", "name": "Luftfeuchte"},
+      {"id": "flur", "type": "entity", "x": 0, "y": 8, "w": 2, "h": 2, "entity": "sensor.hallway_temperature", "name": "Flur"},
+      {"id": "eingang", "type": "entity", "x": 2, "y": 8, "w": 2, "h": 2, "entity": "sensor.entrance_temperature", "name": "Eingang"},
+      {"id": "gruss", "type": "text", "x": 4, "y": 8, "w": 2, "h": 2, "text": "{{ 'Guten Morgen' if now().hour < 11 else ('Guten Tag' if now().hour < 18 else 'Guten Abend') }}", "size": "auto", "color": "gray"}
+    ]
+  },
+  "landscape": {
+    "cols": 10, "rows": 6,
+    "widgets": [
+      {"id": "q_uhr", "type": "clock", "x": 0, "y": 0, "w": 5, "h": 2, "date": true},
+      {"id": "q_wetter", "type": "weather", "x": 0, "y": 2, "w": 5, "h": 2, "entity": "weather.home"},
+      {"id": "q_vorhersage", "type": "forecast", "x": 0, "y": 4, "w": 5, "h": 2, "entity": "weather.home", "days": 5},
+      {"id": "q_werte", "type": "list", "x": 5, "y": 0, "w": 5, "h": 6, "title": "Temperaturen",
+       "entities": [
+         {"entity": "sensor.outdoor_temperature", "name": "Außen"},
+         {"entity": "sensor.bedroom_temperature", "name": "Schlafzimmer"},
+         {"entity": "sensor.bedroom_humidity", "name": "Luftfeuchte"},
+         {"entity": "sensor.hallway_temperature", "name": "Flur"},
+         {"entity": "sensor.entrance_temperature", "name": "Eingang"}
+       ]}
+    ]
+  }
+}

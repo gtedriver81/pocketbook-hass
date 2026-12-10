@@ -1,0 +1,5 @@
+build/
+hassframe.cfg
+hassframe.layout.json
+*.log
+__pycache__/

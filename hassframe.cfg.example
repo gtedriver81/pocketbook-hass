@@ -1,0 +1,23 @@
+# hassframe.cfg – neben hassframe.app in den Ordner "applications" des PocketBook kopieren.
+# Nur url und token sind Pflicht. url: http:// mit IP-Adresse (kein https, siehe README).
+# Was angezeigt wird, gestaltest du in Home Assistant
+# im Dashboard "Pocketbook", Ansicht "Designer".
+
+url   = http://192.168.1.10:8123
+token = HIER_LANGLEBIGES_ZUGRIFFSTOKEN_EINFUEGEN
+
+# --- optional (Standardwerte) ---
+# dashboard     = pocketbook-display                  # Dashboard mit der Designer-Karte
+# orientation   = input_select.pocketbook_ausrichtung
+# light         = input_boolean.pocketbook_licht
+# brightness    = input_number.pocketbook_helligkeit
+# refresh       = input_number.pocketbook_intervall   # Minuten, steuert das Neuladen aller Werte
+# lightpoll     = input_number.pocketbook_lichtabfrage # Sekunden, Takt der Lichtabfrage
+# battery       = sensor.pocketbook_akku
+# charging      = binary_sensor.pocketbook_ladt
+# poll          = 15    # Sekunden: Lichtsteuerung abfragen, nur falls der lightpoll-Helfer fehlt
+# interval      = 60    # Sekunden: alle Werte neu laden, nur falls der refresh-Helfer fehlt
+# forecast_min  = 30    # Minuten: Wettervorhersage neu laden
+# battery_min   = 5     # Minuten: Akku an HA melden (sofort bei Änderung)
+# flash_min     = 60    # Minuten: komplettes Neuzeichnen gegen Geisterbilder
+# insecure      = 0     # 1 = Zertifikat bei https nicht prüfen

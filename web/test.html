@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<!-- Testseite für den Designer ohne Home Assistant: nachgebautes hass-Objekt.
+     Aufruf: python3 -m http.server im Projektordner, dann /web/test.html -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>hassframe-designer Test</title>
+<style>
+  body { margin: 0; font-family: Roboto, Arial, sans-serif; background: #f0f0f0;
+         --primary-color: #03a9f4; --divider-color: #ddd; --primary-text-color: #212121;
+         --secondary-text-color: #727272; --card-background-color: #fff; --error-color: #db4437; }
+  #log { position: fixed; bottom: 0; left: 0; font: 12px monospace; background: #ffe; white-space: pre; }
+</style>
+<script>
+  // Platzhalter für HA-Elemente
+  customElements.define("ha-card", class extends HTMLElement {
+    connectedCallback() { this.style.display = "block"; this.style.background = "#fff"; this.style.borderRadius = "12px"; }
+  });
+  customElements.define("ha-icon", class extends HTMLElement {
+    connectedCallback() { this.textContent = "◆"; }
+  });
+  const log = (...a) => { document.getElementById("log").textContent += a.join(" ") + "\n"; };
+  window.addEventListener("error", (e) => log("FEHLER:", e.message, e.filename + ":" + e.lineno));
+  window.addEventListener("unhandledrejection", (e) => log("FEHLER (Promise):", e.reason?.message || e.reason));
+</script>
+<script type="module" src="../build/hassframe-designer.js"></script>
+</head>
+<body>
+<div id="host" style="padding: 16px"></div>
+<div id="log"></div>
+<script type="module">
+  const layout = await (await fetch("../test/layout.json")).json();
+  const states = {
+    "input_select.pocketbook_ausrichtung": { state: new URLSearchParams(location.search).get("o") || "Hochformat", attributes: {} },
+    "sensor.pocketbook_akku": { state: "66", attributes: { charging: false, friendly_name: "PocketBook Akku" } },
+    "weather.home": { state: "rainy", attributes: { friendly_name: "Zuhause" } },
+    "sensor.outdoor_temperature": { state: "7.5", attributes: { friendly_name: "Außentemperatur" } },
+  };
+  const data = {
+    e: [
+      { e: "sensor.outdoor_temperature", n: "Außentemperatur", v: "7,5", u: "°C" },
+      { e: "sensor.bedroom_temperature", n: "Schlafzimmer Temperatur", v: "20,5", u: "°C" },
+      { e: "sensor.bedroom_humidity", n: "Schlafzimmer Luftfeuchtigkeit", v: "39,84", u: "%" },
+      { e: "sensor.hallway_temperature", n: "Flur Temperatur", v: "20,7", u: "°C" },
+      { e: "sensor.entrance_temperature", n: "Eingang Temperatur", v: "19,4", u: "°C" },
+    ],
+    w: [{ e: "weather.home", c: "rainy", ct: "Regnerisch", t: 6.2, h: 98, ws: 30.6, wu: "km/h" }],
+    t: { gruss: "Guten Abend" },
+  };
+  const fc = [
+    { datetime: "2026-12-10T11:00:00+00:00", condition: "rainy", temperature: 7, templow: 3, precipitation: 6.1 },
+    { datetime: "2026-12-11T11:00:00+00:00", condition: "cloudy", temperature: 6, templow: 2 },
+    { datetime: "2026-12-12T11:00:00+00:00", condition: "partlycloudy", temperature: 5, templow: 0 },
+    { datetime: "2026-12-13T11:00:00+00:00", condition: "snowy", temperature: 1, templow: -3, precipitation: 2 },
+    { datetime: "2026-12-14T11:00:00+00:00", condition: "sunny", temperature: 2, templow: -5 },
+  ];
+  window.saved = null;
+  const hass = {
+    states,
+    callService: (d, s, data, target) => log("callService", d, s, JSON.stringify(data), JSON.stringify(target)),
+    connection: {
+      subscribeMessage: async (cb, msg) => { window.lastTemplate = msg.template; setTimeout(() => cb({ result: data }), 10); return async () => {}; },
+      sendMessagePromise: async (msg) => {
+        if (msg.type === "call_service") return { response: { [msg.target.entity_id]: { forecast: fc } } };
+        if (msg.type === "lovelace/config") return { views: [{ panel: true, cards: [{ type: "custom:hassframe-designer", layout }] }] };
+        if (msg.type === "lovelace/config/save") { window.saved = msg.config; log("gespeichert", msg.url_path); return null; }
+        throw new Error("unbekannt " + msg.type);
+      },
+    },
+  };
+  await customElements.whenDefined("hassframe-designer");
+  const el = document.createElement("hassframe-designer");
+  el.setConfig({ type: "custom:hassframe-designer", layout, dashboard: "pocketbook-display" });
+  document.getElementById("host").appendChild(el);
+  el.hass = hass;
+  window.el = el;
+  // optionale Testschritte über ?step=
+  const step = new URLSearchParams(location.search).get("step");
+  await new Promise((r) => setTimeout(r, 500));
+  const root = el.shadowRoot;
+  if (step === "select") {
+    el._sel = "schlafzimmer"; el._changed(false);
+  } else if (step === "add") {
+    el._addAt = { x: 4, y: 8 }; el._renderSide(); el._renderOverlay();
+  } else if (step === "save") {
+    el._layout.portrait.widgets[0].date = false; el._changed(true);
+    await el._save();
+    log("gespeichertes Layout Uhr.date =", window.saved.views[0].cards[0].layout.portrait.widgets[0].date);
+  }
+  log("ok", root.querySelectorAll(".w").length, "Widgets im Overlay,", root.querySelectorAll(".cell").length, "Zellen");
+  document.title = "fertig";
+</script>
+</body>
+</html>

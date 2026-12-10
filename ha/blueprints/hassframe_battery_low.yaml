@@ -1,0 +1,31 @@
+blueprint:
+  name: hassframe – PocketBook-Akku niedrig
+  description: >
+    Benachrichtigt dich, wenn der Akku des PocketBook-Displays unter einen Schwellwert fällt.
+    Den Akkustand meldet die hassframe-App selbst (Standard: sensor.pocketbook_akku).
+  domain: automation
+  source_url: https://github.com/gtedriver81/pocketbook-hass/blob/main/ha/blueprints/hassframe_battery_low.yaml
+  input:
+    battery:
+      name: Akku-Sensor
+      default: sensor.pocketbook_akku
+      selector:
+        text: {}
+    threshold:
+      name: Schwellwert
+      default: 10
+      selector:
+        number: { min: 1, max: 50, unit_of_measurement: "%" }
+    notify:
+      name: Benachrichtigung
+      description: z. B. "Benachrichtigung über die Companion-App senden" – für mehrere Handys mehrere Aktionen.
+      selector:
+        action: {}
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input battery
+    below: !input threshold
+
+actions: !input notify
+mode: single
