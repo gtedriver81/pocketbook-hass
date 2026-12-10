@@ -42,9 +42,8 @@ Was wo erscheint, legst du in HA mit einem WYSIWYG-Designer fest, getrennt für 
 
 Aus dem neuesten [Release](../../releases/latest):
 
-- `hassframe.app`: die App fürs PocketBook
+- `hassframe-pocketbook.zip`: die App fürs PocketBook (`applications/hassframe.app`) und die Beispiel-Konfiguration
 - `hassframe-designer.js`: die Designer-Karte für Home Assistant
-- `hassframe.cfg.example`: die Konfigurationsdatei
 
 Oder beides selbst bauen (siehe [Bauen](#bauen)).
 
@@ -96,7 +95,7 @@ Karte `custom:hassframe-designer` enthält. Das Layout wird in der Konfiguration
 ### 5. PocketBook
 
 1. In HA ein Token erstellen: *Profil → Sicherheit → Langlebige Zugriffstoken → Token erstellen*.
-2. PocketBook per USB anschließen und kopieren:
+2. `hassframe-pocketbook.zip` entpacken, PocketBook per USB anschließen und kopieren:
    - `hassframe.app` → `applications/hassframe.app`
    - `hassframe.cfg.example` → `applications/hassframe.cfg`, dann `url` und `token` eintragen:
      ```ini

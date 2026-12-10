@@ -45,9 +45,8 @@ You decide what appears where in a WYSIWYG designer in Home Assistant, with sepa
 
 From the latest [release](../../releases/latest):
 
-- `hassframe.app`: the app for the PocketBook
+- `hassframe-pocketbook.zip`: the app for the PocketBook (`applications/hassframe.app`) and the example configuration
 - `hassframe-designer.js`: the designer card for Home Assistant
-- `hassframe.cfg.example`: the configuration file
 
 Or build both yourself (see [Building](#building)).
 
@@ -99,7 +98,7 @@ with a `custom:hassframe-designer` card in it. The layout is stored in that card
 ### 5. PocketBook
 
 1. Create a token in HA: *Profile → Security → Long-lived access tokens → Create token*.
-2. Connect the PocketBook via USB and copy:
+2. Unzip `hassframe-pocketbook.zip`, connect the PocketBook via USB and copy:
    - `hassframe.app` → `applications/hassframe.app`
    - `hassframe.cfg.example` → `applications/hassframe.cfg`, then enter `url` and `token`:
      ```ini
