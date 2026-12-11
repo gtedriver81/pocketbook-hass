@@ -13,6 +13,7 @@ token = HIER_LANGLEBIGES_ZUGRIFFSTOKEN_EINFUEGEN
 # brightness    = input_number.pocketbook_helligkeit
 # refresh       = input_number.pocketbook_intervall   # Minuten, steuert das Neuladen aller Werte
 # lightpoll     = input_number.pocketbook_lichtabfrage # Sekunden, Takt der Lichtabfrage
+# powersave     = input_boolean.pocketbook_energiesparen # an = schlafen zwischen den Abfragen
 # battery       = sensor.pocketbook_akku
 # charging      = binary_sensor.pocketbook_ladt
 # poll          = 15    # Sekunden: Lichtsteuerung abfragen, nur falls der lightpoll-Helfer fehlt

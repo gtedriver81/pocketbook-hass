@@ -59,7 +59,8 @@ Sonst trägst du die abweichenden IDs in `hassframe.cfg` ein.
 | Schalter | `input_boolean.pocketbook_licht` | Beleuchtung an/aus |
 | Zahlenwert | `input_number.pocketbook_helligkeit` | 1–100, Einheit % |
 | Zahlenwert | `input_number.pocketbook_intervall` | 1–60, Einheit min: wie oft alle Werte neu geladen werden |
-| Zahlenwert | `input_number.pocketbook_lichtabfrage` | 5–600, Einheit s: wie oft Licht und Einstellungen abgefragt werden (15 ist ein guter Wert) |
+| Zahlenwert | `input_number.pocketbook_lichtabfrage` | 5–600, Einheit s: wie oft Licht und Einstellungen abgefragt werden. Kurz = Licht reagiert schnell, lang = Akku hält länger |
+| Schalter | `input_boolean.pocketbook_energiesparen` | Energiesparen (Standard an, auch wenn der Helfer fehlt): Der Reader schläft zwischen den Abfragen |
 
 Tipp: Beim Anlegen bestimmt der Name die Entitäts-ID. Nenn den Helfer also zuerst z. B. `pocketbook_licht` und benenn ihn danach um.
 
@@ -140,6 +141,7 @@ Pflicht sind nur `url` und `token`. Alles andere stellst du in HA ein.
 | `brightness` | `input_number.pocketbook_helligkeit` | Helfer für die Helligkeit (1–100) |
 | `refresh` | `input_number.pocketbook_intervall` | Aktualisierungsintervall in Minuten |
 | `lightpoll` | `input_number.pocketbook_lichtabfrage` | Lichtabfrage in Sekunden |
+| `powersave` | `input_boolean.pocketbook_energiesparen` | Energiesparen an/aus |
 | `battery` | `sensor.pocketbook_akku` | Sensor, an den die App den Akkustand meldet |
 | `charging` | `binary_sensor.pocketbook_ladt` | Sensor, an den die App den Ladezustand meldet |
 | `poll` | `15` | Sekunden, nur wenn der Helfer `lightpoll` fehlt |
@@ -162,8 +164,18 @@ Nach einem HA-Neustart fehlen sie bis zur nächsten Meldung (höchstens 5 Minute
 | `Noch kein Layout` | Im Designer einmal speichern; `dashboard` in `hassframe.cfg` prüfen |
 | Designer: „Custom element doesn't exist“ | Ressource fehlt oder Browser-Cache: `?v=` hochzählen, mit Strg+Umschalt+R neu laden |
 
-Akkulaufzeit: Die App hält den Reader wach. Mit Akku reicht eine Ladung einige Tage.
-Im Bilderrahmen besser ein USB-Netzteil verwenden.
+### Akkulaufzeit
+
+Mit **Energiesparen** (Standard) schläft der Reader zwischen zwei Abfragen, so wie beim Lesen zwischen zwei Seiten.
+Ein Timer weckt ihn zur nächsten Abfrage.
+
+- Das WLAN wird zwischen den Abfragen getrennt, wenn die Lichtabfrage mindestens 60 s beträgt. Das Wiederverbinden
+  dauert einige Sekunden, bei kürzeren Abständen bleibt das WLAN deshalb an.
+- Ein **Uhr**-Widget auf der Seite weckt den Reader jede Minute. Ohne Uhr wacht er nur zu den Abfragen und um Mitternacht (Datum) auf.
+- Am längsten hält der Akku ohne Uhr-Widget und mit Lichtabfrage und Aktualisierung so lang wie für dich vertretbar (z. B. 10–30 min).
+
+Energiesparen aus = der Reader schläft nie und das WLAN bleibt verbunden. Das kostet mehrere Prozent Akku pro Stunde,
+also nur mit USB-Netzteil verwenden.
 
 ## Bauen
 

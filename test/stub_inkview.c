@@ -70,6 +70,9 @@ char *iv_get_default_font(int t) { return t ? "LiberationSans-Bold" : "Liberatio
 void SetFrontlightState(int v) { fl_state = v; lg("FRONTLIGHT state=%d", v); }
 void SetFrontlightEnabled(int e) { fl_enabled = e; lg("FRONTLIGHT enabled=%d", e); }
 void SetAutoPowerOff(int e) { lg("AUTOPOWEROFF %d", e); }
+void BanSleep(int s) { lg("BANSLEEP %d", s); }
+void ForcingSleep(void) { lg("SLEEP"); }
+int NetDisconnect(void) { lg("NETDISCONNECT"); return 0; }
 int QueryNetwork(void) { return 0x0f00; }
 static int orient_n;
 void SetOrientation(int n)

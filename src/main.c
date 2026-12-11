@@ -34,6 +34,7 @@ static struct {
     char refresh[128];   /* input_number: Aktualisierungsintervall in Minuten */
     char lightpoll[128]; /* input_number: Lichtabfrage in Sekunden */
     char orientation[128]; /* input_select: Ausrichtung */
+    char powersave[128];   /* input_boolean: Energiesparen (Schlafen zwischen den Abfragen) */
     char battery[128];
     char charging[128];
     int poll;           /* s, Abfrage der Lichtsteuerung */
@@ -54,6 +55,7 @@ static void cfg_defaults(void)
     strcpy(cfg.refresh, "input_number.pocketbook_intervall");
     strcpy(cfg.lightpoll, "input_number.pocketbook_lichtabfrage");
     strcpy(cfg.orientation, "input_select.pocketbook_ausrichtung");
+    strcpy(cfg.powersave, "input_boolean.pocketbook_energiesparen");
     strcpy(cfg.battery, "sensor.pocketbook_akku");
     strcpy(cfg.charging, "binary_sensor.pocketbook_ladt");
     cfg.poll = 15;
@@ -86,7 +88,7 @@ static int cfg_load_file(const char *path)
         char *k = trim(l), *v = trim(eq + 1);
 #define S(name) if (!strcmp(k, #name)) snprintf(cfg.name, sizeof cfg.name, "%s", v)
 #define I(name) if (!strcmp(k, #name)) cfg.name = atoi(v)
-        S(url); S(token); S(dashboard); S(light); S(brightness); S(refresh); S(lightpoll); S(orientation);
+        S(url); S(token); S(dashboard); S(light); S(brightness); S(refresh); S(lightpoll); S(orientation); S(powersave);
         S(battery); S(charging);
         I(poll); I(interval); I(forecast_min); I(battery_min); I(flash_min); I(insecure);
 #undef S
@@ -238,6 +240,16 @@ static void set_poll(int sec)
     ha_poll = sec > 0 ? (sec < 5 ? 5 : sec > 3600 ? 3600 : sec) : 0;
 }
 
+/* Energiesparen: an, außer der Helfer steht ausdrücklich auf "off".
+ * An = das Gerät schläft zwischen den Abfragen (Hard-Timer wecken es), bei
+ * Abfragen ab einer Minute Abstand wird das WLAN dazwischen getrennt.
+ * Aus = altes Verhalten: Schlaf verboten, WLAN bleibt verbunden. */
+static int powersave = 1;
+static void set_powersave(const char *state)
+{
+    powersave = strcmp(state ? state : "", "off") != 0;
+}
+
 static void set_err(http_resp *r)
 {
     snprintf(status_err, sizeof status_err, "%s", r->err[0] ? r->err : "Fehler");
@@ -294,17 +306,18 @@ static void poll_light(void)
 {
     char tpl[1024];
     snprintf(tpl, sizeof tpl, "{{ states('%s') }}|{{ states('%s') | float(-1) | int }}|{{ states('%s') | float(0) | int }}"
-             "|{{ states('%s') | float(0) | int }}|{{ states('%s') }}",
-             cfg.light, cfg.brightness, cfg.refresh, cfg.lightpoll, cfg.orientation);
+             "|{{ states('%s') | float(0) | int }}|{{ states('%s') }}|{{ states('%s') }}",
+             cfg.light, cfg.brightness, cfg.refresh, cfg.lightpoll, cfg.orientation, cfg.powersave);
     http_resp r = render_template(tpl);
     if (r.status == 200 && r.body) {
-        char *f[5] = { r.body };
+        char *f[6] = { r.body };
         int n = 1;
-        for (char *p = r.body; *p && n < 5; p++) if (*p == '|') { *p = 0; f[n++] = p + 1; }
+        for (char *p = r.body; *p && n < 6; p++) if (*p == '|') { *p = 0; f[n++] = p + 1; }
         if (n >= 2) apply_light(f[0], atoi(f[1]));
         if (n >= 3) set_interval(atoi(f[2]));
         if (n >= 4) set_poll(atoi(f[3]));
         if (n >= 5 && apply_orientation(f[4])) force_fetch = 1; /* gleich neu zeichnen */
+        if (n >= 6) set_powersave(f[5]);
     }
     free(r.body);
 }
@@ -377,8 +390,8 @@ static int fetch_data(void)
     char extra[1024];
     snprintf(extra, sizeof extra,
         ", 'light': states('%s'), 'bri': states('%s') | float(-1) | int,"
-        " 'iv': states('%s') | float(0) | int, 'lp': states('%s') | float(0) | int, 'o': states('%s')",
-        cfg.light, cfg.brightness, cfg.refresh, cfg.lightpoll, cfg.orientation);
+        " 'iv': states('%s') | float(0) | int, 'lp': states('%s') | float(0) | int, 'o': states('%s'), 'ps': states('%s')",
+        cfg.light, cfg.brightness, cfg.refresh, cfg.lightpoll, cfg.orientation, cfg.powersave);
     char *tpl = hf_template(layout, extra);
     if (!tpl) { snprintf(status_err, sizeof status_err, "Speicher"); return -1; }
     http_resp r = render_template(tpl);
@@ -401,6 +414,7 @@ static int fetch_data(void)
     set_interval((int)json_num(json_get(data, "iv"), 0));
     set_poll((int)json_num(json_get(data, "lp"), 0));
     apply_orientation(json_str(json_get(data, "o"), NULL));
+    set_powersave(json_str(json_get(data, "ps"), ""));
     return 0;
 }
 
@@ -495,14 +509,24 @@ static void ensure_network(void)
     else if (iv.NetConnect) iv.NetConnect(NULL);
 }
 
+/* Nach getaner Arbeit: WLAN trennen (nur bei langen Abständen, das Wiederverbinden
+ * kostet einige Sekunden Funk) und das Gerät sofort schlafen lassen. */
+static void go_sleep(int disconnect)
+{
+    if (!powersave || !last_fetch) return; /* erst nach der ersten Abfrage */
+    if (disconnect && iv.NetDisconnect) iv.NetDisconnect();
+    if (iv.ForcingSleep) iv.ForcingSleep();
+}
+
 static void tick(void);
+static void schedule_clock(void);
 
 static void schedule_tick(int ms) { iv.SetHardTimer("hassframe_tick", tick, ms); }
 
 static void tick(void)
 {
     time_t now = time(NULL);
-    if (iv.BanSleep) iv.BanSleep(poll_interval() * 2 + 30);
+    if (!powersave && iv.BanSleep) iv.BanSleep(poll_interval() * 2 + 30);
     ensure_network();
 
     if (force_fetch || now - last_fetch >= fetch_interval()) {
@@ -521,6 +545,7 @@ static void tick(void)
         if (forced || strcmp(sig, shown_sig)) {
             draw_all();
             snprintf(shown_sig, sizeof shown_sig, "%s", sig);
+            schedule_clock(); /* Layout/Ausrichtung kann jetzt eine Uhr haben oder nicht mehr */
         } else {
             draw_partial(1, 0); /* Inhalt gleich: nur Fußzeile (Stand/Akku) auffrischen */
         }
@@ -528,6 +553,29 @@ static void tick(void)
         poll_light();
     }
     schedule_tick(force_fetch ? 50 : poll_interval() * 1000);
+    if (!force_fetch) go_sleep(poll_interval() >= 60);
+}
+
+static int page_has_clock(void)
+{
+    const jv *ws = json_get(hf_page(layout, iv.ScreenWidth(), iv.ScreenHeight()), "widgets");
+    for (const jv *w = ws && ws->type == J_ARR ? ws->child : NULL; w; w = w->next)
+        if (!strcmp(json_str(json_get(w, "type"), ""), "clock")) return 1;
+    return 0;
+}
+
+static void clock_tick(void);
+
+/* Uhr auf der Seite: jede Minute wecken. Sonst nur zum Tageswechsel (Datum). */
+static void schedule_clock(void)
+{
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    int ms = (60 - tm.tm_sec) * 1000 + 300;
+    if (powersave && !page_has_clock())
+        ms = ((23 - tm.tm_hour) * 3600 + (59 - tm.tm_min) * 60 + (60 - tm.tm_sec)) * 1000 + 300;
+    iv.SetHardTimer("hassframe_clock", clock_tick, ms);
 }
 
 static void clock_tick(void)
@@ -539,7 +587,8 @@ static void clock_tick(void)
         draw_all(); /* stündlich komplett (gegen Geisterbilder) und bei Tageswechsel */
     else
         draw_partial(0, 1);
-    iv.SetHardTimer("hassframe_clock", clock_tick, (60 - tm.tm_sec) * 1000 + 300);
+    schedule_clock();
+    go_sleep(0);
 }
 
 /* ======================================================================

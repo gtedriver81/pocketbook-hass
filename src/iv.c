@@ -42,7 +42,7 @@ int iv_load(void)
 
     OPT(SetPanelType); OPT(iv_get_default_font);
     OPT(SetFrontlightState); OPT(SetFrontlightStateEx); OPT(SetFrontlightEnabled);
-    OPT(SetAutoPowerOff); OPT(BanSleep);
+    OPT(SetAutoPowerOff); OPT(BanSleep); OPT(ForcingSleep); OPT(NetDisconnect);
     OPT(QueryNetwork); OPT(NetConnect); OPT(NetConnect2); OPT(NetConnectSilent);
     OPT(SetOrientation); OPT(CloseFont);
 

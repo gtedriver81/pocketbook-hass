@@ -31,6 +31,13 @@ HASSFRAME_LOG=$B/landscape.log $B/hassframe
 python3 test/render.py $B/landscape.log build/preview-querformat.png
 mock_state '{"o": "Hochformat"}'
 
+echo "== Energiesparen: lange Lichtabfrage (WLAN trennen), dann Energiesparen aus"
+mock_state '{"lp": 120}'
+HASSFRAME_LOG=$B/sleep.log STUB_ROUNDS=2 $B/hassframe
+mock_state '{"lp": 20, "ps": "off"}'
+HASSFRAME_LOG=$B/nosleep.log STUB_ROUNDS=2 $B/hassframe
+mock_state '{"ps": "on"}'
+
 echo "== Ohne Verbindung (Layout aus dem Zwischenspeicher)"
 sed -i "s/$PORT/18999/" $B/hassframe.cfg
 HASSFRAME_LOG=$B/offline.log STUB_ROUNDS=1 $B/hassframe
@@ -65,6 +72,11 @@ check "Intervall + Lichtabfrage aus HA abgefragt" 'grep -q "pocketbook_intervall
 check "Takt 20 s aus HA übernommen" 'grep -q "TIMER hassframe_tick 20000" $B/portrait.log'
 check "Querformat aus HA übernommen" 'grep -q "ORIENT 1 1448 1072" $B/landscape.log && grep -q "TEXT .*Temperaturen" $B/landscape.log'
 check "Offline: Layout aus Zwischenspeicher" 'grep -q "TEXT .*Schlafzimmer$" $B/offline.log && grep -q "TEXT .*Fehler: " $B/offline.log'
+check "Energiesparen: schläft nach der Abfrage, kein Schlafverbot" 'grep -q "^SLEEP" $B/portrait.log && ! grep -q "BANSLEEP" $B/portrait.log'
+check "Energiesparen: WLAN bleibt bei 20 s verbunden" '! grep -q "NETDISCONNECT" $B/portrait.log'
+check "Energiesparen: WLAN getrennt bei 120 s" 'grep -q "NETDISCONNECT" $B/sleep.log && grep -q "TIMER hassframe_tick 120000" $B/sleep.log'
+check "Energiesparen aus: Schlafverbot wie bisher" 'grep -q "BANSLEEP" $B/nosleep.log && ! grep -q "^SLEEP" $B/nosleep.log'
+check "Uhr auf der Seite: Weckruf jede Minute (nach dem Laden des Layouts)" 'awk "/# --- tick 0/ {t=1} t && /TIMER hassframe_clock/ {n++; if (\$3 > 61000) bad=1} END {exit bad || !n}" $B/portrait.log'
 check "Fehler 401 wird angezeigt" 'grep -q "Anmeldung abgelehnt" $B/badtoken.log'
 echo "Vorschauen: build/preview-*.png"
 exit $FAIL

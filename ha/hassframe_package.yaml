@@ -23,6 +23,9 @@ input_boolean:
   pocketbook_licht:
     name: PocketBook Licht
     icon: mdi:lightbulb
+  pocketbook_energiesparen:
+    name: PocketBook Energiesparen
+    icon: mdi:leaf
 
 input_number:
   pocketbook_helligkeit:

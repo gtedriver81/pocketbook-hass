@@ -44,6 +44,11 @@ views:
             entity: binary_sensor.pocketbook_ladt
             name: Lädt
             grid_options: { columns: 6 }
+          - type: tile
+            entity: input_boolean.pocketbook_energiesparen
+            name: Energiesparen
+            features: [{ type: toggle }]
+            grid_options: { columns: 12 }
       - type: grid
         cards:
           - type: heading

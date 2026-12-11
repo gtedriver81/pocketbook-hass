@@ -62,7 +62,8 @@ or you change them in `hassframe.cfg`.
 | Toggle | `input_boolean.pocketbook_licht` | Front light on/off |
 | Number | `input_number.pocketbook_helligkeit` | 1–100, unit % |
 | Number | `input_number.pocketbook_intervall` | 1–60, unit min: how often all values are reloaded |
-| Number | `input_number.pocketbook_lichtabfrage` | 5–600, unit s: how often light and settings are checked (15 is a good value) |
+| Number | `input_number.pocketbook_lichtabfrage` | 5–600, unit s: how often light and settings are checked. Short = light reacts fast, long = longer battery life |
+| Toggle | `input_boolean.pocketbook_energiesparen` | Power saving (default on, also when the helper is missing): the reader sleeps between updates |
 
 The default entity IDs are German (*Ausrichtung* = orientation, *Licht* = light, *Helligkeit* = brightness,
 *Intervall* = interval, *Lichtabfrage* = light poll; the app's own sensors: *Akku* = battery, *lädt* = charging). You can use any IDs: set them in `hassframe.cfg`.
@@ -149,6 +150,7 @@ Only `url` and `token` are required. Everything else is set in HA.
 | `brightness` | `input_number.pocketbook_helligkeit` | Brightness helper (1–100) |
 | `refresh` | `input_number.pocketbook_intervall` | Reload interval in minutes |
 | `lightpoll` | `input_number.pocketbook_lichtabfrage` | Light/settings poll interval in seconds |
+| `powersave` | `input_boolean.pocketbook_energiesparen` | Power saving on/off |
 | `battery` | `sensor.pocketbook_akku` | Sensor the app reports the battery level to |
 | `charging` | `binary_sensor.pocketbook_ladt` | Sensor the app reports charging to |
 | `poll` | `15` | Seconds, used only if the `lightpoll` helper is missing |
@@ -171,8 +173,19 @@ they are missing until the next report (at most 5 minutes later).
 | `Noch kein Layout` | No layout yet | Save once in the designer; check `dashboard` in `hassframe.cfg` |
 | Designer: "Custom element doesn't exist" | The card is not loaded | Resource missing or browser cache: increase `?v=`, reload with Ctrl+Shift+R |
 
-Battery life: the app keeps the reader awake. On battery, one charge lasts a few days.
-For a picture frame, use a USB power supply.
+### Battery life
+
+With **power saving** on (default), the reader sleeps between two updates, like it does between two pages
+when you read. A timer wakes it up for the next update.
+
+- Wi-Fi is switched off between updates when the light poll is at least 60 s. Reconnecting takes a few seconds,
+  so with shorter polls Wi-Fi stays on.
+- A **clock** widget on the page wakes the reader every minute. Without a clock it only wakes for the updates
+  and at midnight (date).
+- The best battery life: no clock widget, light poll and refresh interval as long as you can accept (e.g. 10–30 min).
+
+Power saving off = the reader never sleeps and Wi-Fi stays connected. That uses several percent of the battery
+per hour, so only use it on a USB power supply.
 
 ## Building
 
