@@ -489,6 +489,8 @@ static int diag_net_after = -1;       /* QueryNetwork() nach dem Trennen */
 static int diag_work_ms = -1;         /* Dauer der letzten Abfrage bis zum Einschlafen */
 static int diag_gosleep = -99;        /* Rückgabe von GoSleep, -99 = nicht benutzt */
 static long long tick_start, next_tick_at; /* CLOCK_MONOTONIC, ms */
+static int slept_gosleep;   /* zuletzt per GoSleep eingeschlafen */
+static int gosleep_broken;  /* nach GoSleep kam das WLAN nicht zurück: bis zum Neustart nur noch ForcingSleep */
 
 static void report_battery(int force)
 {
@@ -504,10 +506,10 @@ static void report_battery(int force)
         "{\"state\":\"%d\",\"attributes\":{\"unit_of_measurement\":\"%%\",\"device_class\":\"battery\","
         "\"state_class\":\"measurement\",\"friendly_name\":\"PocketBook Akku\",\"charging\":%s,"
         "\"wach_prozent\":%d,\"wlan_verbinden_ms\":%d,\"wlan_nach_trennen\":%d,\"schlafmodus\":%d,"
-        "\"energiesparen\":%s,\"arbeit_ms\":%d,\"schlafmethode\":%d,\"gosleep\":%d}}",
+        "\"energiesparen\":%s,\"arbeit_ms\":%d,\"schlafmethode\":%d,\"gosleep\":%d,\"gosleep_abgeschaltet\":%s}}",
         b, c ? "true" : "false", awake, diag_net_ms, diag_net_after,
         iv.GetSleepmode ? iv.GetSleepmode() : -1, powersave ? "true" : "false",
-        diag_work_ms, sleepmethod, diag_gosleep);
+        diag_work_ms, gosleep_broken ? 0 : sleepmethod, diag_gosleep, gosleep_broken ? "true" : "false");
     http_resp r = ha(path, body);
     int ok = r.status == 200 || r.status == 201;
     free(r.body);
@@ -542,8 +544,14 @@ static void ensure_network(void)
 {
     if (iv.QueryNetwork && (iv.QueryNetwork() & NET_CONNECTED)) return;
     long long t0 = clock_ms(CLOCK_MONOTONIC);
+    /* WLAN-Chip einschalten, bevor verbunden wird (wie KOReader): nach GoSleep ist er aus,
+     * und NetConnect öffnet dann sonst das WLAN-Menü. */
+    if (iv.WiFiPower) iv.WiFiPower(1);
     ensure_network_connect();
     diag_net_ms = (int)(clock_ms(CLOCK_MONOTONIC) - t0);
+    int ok = !iv.QueryNetwork || (iv.QueryNetwork() & NET_CONNECTED);
+    if (!ok && slept_gosleep) gosleep_broken = 1; /* zurück auf ForcingSleep, bis die App neu startet */
+    slept_gosleep = 0;
 }
 
 static void ensure_network_connect(void)
@@ -566,7 +574,8 @@ static void go_sleep(int disconnect)
     if (tick_start) diag_work_ms = (int)(now - tick_start);
     tick_start = 0;
     long long ms = next_tick_at - now - 1000; /* kurz vor dem nächsten Takt aufwachen */
-    if (sleepmethod && iv.GoSleep && ms > 5000) {
+    if (sleepmethod && !gosleep_broken && iv.GoSleep && ms > 5000) {
+        slept_gosleep = 1;
         diag_gosleep = iv.GoSleep((int)ms, sleepmethod == 2);
         return;
     }
