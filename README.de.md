@@ -59,7 +59,7 @@ Sonst trägst du die abweichenden IDs in `hassframe.cfg` ein.
 | Schalter | `input_boolean.pocketbook_licht` | Beleuchtung an/aus |
 | Zahlenwert | `input_number.pocketbook_helligkeit` | 1–100, Einheit % |
 | Zahlenwert | `input_number.pocketbook_intervall` | 1–60, Einheit min: wie oft alle Werte neu geladen werden |
-| Zahlenwert | `input_number.pocketbook_lichtabfrage` | 5–600, Einheit s: wie oft Licht und Einstellungen abgefragt werden. Kurz = Licht reagiert schnell, lang = Akku hält länger |
+| Zahlenwert | `input_number.pocketbook_lichtabfrage` | 5–3600, Einheit s: wie oft Licht und Einstellungen abgefragt werden. Kurz = Licht reagiert schnell, lang = Akku hält länger |
 | Schalter | `input_boolean.pocketbook_energiesparen` | Energiesparen (Standard an, auch wenn der Helfer fehlt): Der Reader schläft zwischen den Abfragen |
 
 Tipp: Beim Anlegen bestimmt der Name die Entitäts-ID. Nenn den Helfer also zuerst z. B. `pocketbook_licht` und benenn ihn danach um.
@@ -172,7 +172,18 @@ Ein Timer weckt ihn zur nächsten Abfrage.
 - Das WLAN wird zwischen den Abfragen getrennt, wenn die Lichtabfrage mindestens 60 s beträgt. Das Wiederverbinden
   dauert einige Sekunden, bei kürzeren Abständen bleibt das WLAN deshalb an.
 - Ein **Uhr**-Widget auf der Seite weckt den Reader jede Minute. Ohne Uhr wacht er nur zu den Abfragen und um Mitternacht (Datum) auf.
-- Am längsten hält der Akku ohne Uhr-Widget und mit Lichtabfrage und Aktualisierung so lang wie für dich vertretbar (z. B. 10–30 min).
+- Nach jedem Aufwachen bleibt die Firmware des Readers noch etwa 1½ Minuten wach, bevor sie wieder schläft. Den Akku
+  kostet also die Zahl der Weckvorgänge, und die bestimmt die **Lichtabfrage** (die Aktualisierung legt nur fest, wie oft
+  die Seite neu gezeichnet wird). Gemessen auf einem PocketBook Touch HD (PB631) mit ausgeschaltetem Licht:
+
+  | Lichtabfrage | Wach | Akku hält etwa |
+  |---|---|---|
+  | 10 min | ~18 % der Zeit | 3–4 Tage |
+  | 30 min | ~6 % | ~10 Tage |
+  | 60 min | ~3 % | 2–3 Wochen (geschätzt) |
+
+- Am längsten hält der Akku ohne Uhr-Widget und mit Lichtabfrage und Aktualisierung so lang wie für dich vertretbar
+  (z. B. beide 60 min). Änderungen am Licht dauern dann allerdings auch bis zu so lange.
 
 Energiesparen aus = der Reader schläft nie und das WLAN bleibt verbunden. Das kostet mehrere Prozent Akku pro Stunde,
 also nur mit USB-Netzteil verwenden.

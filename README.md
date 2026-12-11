@@ -62,7 +62,7 @@ or you change them in `hassframe.cfg`.
 | Toggle | `input_boolean.pocketbook_licht` | Front light on/off |
 | Number | `input_number.pocketbook_helligkeit` | 1–100, unit % |
 | Number | `input_number.pocketbook_intervall` | 1–60, unit min: how often all values are reloaded |
-| Number | `input_number.pocketbook_lichtabfrage` | 5–600, unit s: how often light and settings are checked. Short = light reacts fast, long = longer battery life |
+| Number | `input_number.pocketbook_lichtabfrage` | 5–3600, unit s: how often light and settings are checked. Short = light reacts fast, long = longer battery life |
 | Toggle | `input_boolean.pocketbook_energiesparen` | Power saving (default on, also when the helper is missing): the reader sleeps between updates |
 
 The default entity IDs are German (*Ausrichtung* = orientation, *Licht* = light, *Helligkeit* = brightness,
@@ -182,7 +182,18 @@ when you read. A timer wakes it up for the next update.
   so with shorter polls Wi-Fi stays on.
 - A **clock** widget on the page wakes the reader every minute. Without a clock it only wakes for the updates
   and at midnight (date).
-- The best battery life: no clock widget, light poll and refresh interval as long as you can accept (e.g. 10–30 min).
+- After each wake-up the reader's firmware stays awake for about 1½ minutes before it goes back to sleep. So what
+  costs battery is the number of wake-ups, set by the **light poll** (the refresh interval only decides how often
+  the page is redrawn). Measured on a PocketBook Touch HD (PB631) with the light off:
+
+  | Light poll | Awake | Battery lasts about |
+  |---|---|---|
+  | 10 min | ~18 % of the time | 3–4 days |
+  | 30 min | ~6 % | ~10 days |
+  | 60 min | ~3 % | 2–3 weeks (estimate) |
+
+- The best battery life: no clock widget, light poll and refresh interval as long as you can accept (e.g. both 60 min).
+  Changes to the light then also take up to that long.
 
 Power saving off = the reader never sleeps and Wi-Fi stays connected. That uses several percent of the battery
 per hour, so only use it on a USB power supply.

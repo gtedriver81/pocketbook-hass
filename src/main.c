@@ -34,7 +34,6 @@ static struct {
     char refresh[128];   /* input_number: Aktualisierungsintervall in Minuten */
     char lightpoll[128]; /* input_number: Lichtabfrage in Sekunden */
     char orientation[128]; /* input_select: Ausrichtung */
-    char sleepmethod[128]; /* input_select: Schlafmethode (Test: Standard / GoSleep / GoSleep tief) */
     char powersave[128];   /* input_boolean: Energiesparen (Schlafen zwischen den Abfragen) */
     char battery[128];
     char charging[128];
@@ -57,7 +56,6 @@ static void cfg_defaults(void)
     strcpy(cfg.lightpoll, "input_number.pocketbook_lichtabfrage");
     strcpy(cfg.orientation, "input_select.pocketbook_ausrichtung");
     strcpy(cfg.powersave, "input_boolean.pocketbook_energiesparen");
-    strcpy(cfg.sleepmethod, "input_select.pocketbook_schlafmethode");
     strcpy(cfg.battery, "sensor.pocketbook_akku");
     strcpy(cfg.charging, "binary_sensor.pocketbook_ladt");
     cfg.poll = 15;
@@ -90,7 +88,7 @@ static int cfg_load_file(const char *path)
         char *k = trim(l), *v = trim(eq + 1);
 #define S(name) if (!strcmp(k, #name)) snprintf(cfg.name, sizeof cfg.name, "%s", v)
 #define I(name) if (!strcmp(k, #name)) cfg.name = atoi(v)
-        S(url); S(token); S(dashboard); S(light); S(brightness); S(refresh); S(lightpoll); S(orientation); S(powersave); S(sleepmethod);
+        S(url); S(token); S(dashboard); S(light); S(brightness); S(refresh); S(lightpoll); S(orientation); S(powersave);
         S(battery); S(charging);
         I(poll); I(interval); I(forecast_min); I(battery_min); I(flash_min); I(insecure);
 #undef S
@@ -252,15 +250,6 @@ static void set_powersave(const char *state)
     powersave = strcmp(state ? state : "", "off") != 0;
 }
 
-/* Wie eingeschlafen wird (zum Messen umschaltbar): 0 = ForcingSleep (Firmware schläft,
- * sobald sie will), 1 = GoSleep(ms, 0), 2 = GoSleep(ms, 1). Unbekannt/fehlt = 0. */
-static int sleepmethod;
-static void set_sleepmethod(const char *state)
-{
-    const char *s = state ? state : "";
-    sleepmethod = !strcmp(s, "GoSleep tief") ? 2 : !strcmp(s, "GoSleep") ? 1 : 0;
-}
-
 static void set_err(http_resp *r)
 {
     snprintf(status_err, sizeof status_err, "%s", r->err[0] ? r->err : "Fehler");
@@ -317,19 +306,18 @@ static void poll_light(void)
 {
     char tpl[1024];
     snprintf(tpl, sizeof tpl, "{{ states('%s') }}|{{ states('%s') | float(-1) | int }}|{{ states('%s') | float(0) | int }}"
-             "|{{ states('%s') | float(0) | int }}|{{ states('%s') }}|{{ states('%s') }}|{{ states('%s') }}",
-             cfg.light, cfg.brightness, cfg.refresh, cfg.lightpoll, cfg.orientation, cfg.powersave, cfg.sleepmethod);
+             "|{{ states('%s') | float(0) | int }}|{{ states('%s') }}|{{ states('%s') }}",
+             cfg.light, cfg.brightness, cfg.refresh, cfg.lightpoll, cfg.orientation, cfg.powersave);
     http_resp r = render_template(tpl);
     if (r.status == 200 && r.body) {
-        char *f[7] = { r.body };
+        char *f[6] = { r.body };
         int n = 1;
-        for (char *p = r.body; *p && n < 7; p++) if (*p == '|') { *p = 0; f[n++] = p + 1; }
+        for (char *p = r.body; *p && n < 6; p++) if (*p == '|') { *p = 0; f[n++] = p + 1; }
         if (n >= 2) apply_light(f[0], atoi(f[1]));
         if (n >= 3) set_interval(atoi(f[2]));
         if (n >= 4) set_poll(atoi(f[3]));
         if (n >= 5 && apply_orientation(f[4])) force_fetch = 1; /* gleich neu zeichnen */
         if (n >= 6) set_powersave(f[5]);
-        if (n >= 7) set_sleepmethod(f[6]);
     }
     free(r.body);
 }
@@ -402,8 +390,8 @@ static int fetch_data(void)
     char extra[1024];
     snprintf(extra, sizeof extra,
         ", 'light': states('%s'), 'bri': states('%s') | float(-1) | int,"
-        " 'iv': states('%s') | float(0) | int, 'lp': states('%s') | float(0) | int, 'o': states('%s'), 'ps': states('%s'), 'sm': states('%s')",
-        cfg.light, cfg.brightness, cfg.refresh, cfg.lightpoll, cfg.orientation, cfg.powersave, cfg.sleepmethod);
+        " 'iv': states('%s') | float(0) | int, 'lp': states('%s') | float(0) | int, 'o': states('%s'), 'ps': states('%s')",
+        cfg.light, cfg.brightness, cfg.refresh, cfg.lightpoll, cfg.orientation, cfg.powersave);
     char *tpl = hf_template(layout, extra);
     if (!tpl) { snprintf(status_err, sizeof status_err, "Speicher"); return -1; }
     http_resp r = render_template(tpl);
@@ -427,7 +415,6 @@ static int fetch_data(void)
     set_poll((int)json_num(json_get(data, "lp"), 0));
     apply_orientation(json_str(json_get(data, "o"), NULL));
     set_powersave(json_str(json_get(data, "ps"), ""));
-    set_sleepmethod(json_str(json_get(data, "sm"), ""));
     return 0;
 }
 
@@ -487,10 +474,7 @@ static long long diag_mono, diag_boot; /* Stand bei der letzten Meldung */
 static int diag_net_ms = -1;          /* Dauer des letzten WLAN-Verbindens */
 static int diag_net_after = -1;       /* QueryNetwork() nach dem Trennen */
 static int diag_work_ms = -1;         /* Dauer der letzten Abfrage bis zum Einschlafen */
-static int diag_gosleep = -99;        /* Rückgabe von GoSleep, -99 = nicht benutzt */
-static long long tick_start, next_tick_at; /* CLOCK_MONOTONIC, ms */
-static int slept_gosleep;   /* zuletzt per GoSleep eingeschlafen */
-static int gosleep_broken;  /* nach GoSleep kam das WLAN nicht zurück: bis zum Neustart nur noch ForcingSleep */
+static long long tick_start;          /* CLOCK_MONOTONIC, ms */
 
 static void report_battery(int force)
 {
@@ -506,10 +490,9 @@ static void report_battery(int force)
         "{\"state\":\"%d\",\"attributes\":{\"unit_of_measurement\":\"%%\",\"device_class\":\"battery\","
         "\"state_class\":\"measurement\",\"friendly_name\":\"PocketBook Akku\",\"charging\":%s,"
         "\"wach_prozent\":%d,\"wlan_verbinden_ms\":%d,\"wlan_nach_trennen\":%d,\"schlafmodus\":%d,"
-        "\"energiesparen\":%s,\"arbeit_ms\":%d,\"schlafmethode\":%d,\"gosleep\":%d,\"gosleep_abgeschaltet\":%s}}",
+        "\"energiesparen\":%s,\"arbeit_ms\":%d}}",
         b, c ? "true" : "false", awake, diag_net_ms, diag_net_after,
-        iv.GetSleepmode ? iv.GetSleepmode() : -1, powersave ? "true" : "false",
-        diag_work_ms, gosleep_broken ? 0 : sleepmethod, diag_gosleep, gosleep_broken ? "true" : "false");
+        iv.GetSleepmode ? iv.GetSleepmode() : -1, powersave ? "true" : "false", diag_work_ms);
     http_resp r = ha(path, body);
     int ok = r.status == 200 || r.status == 201;
     free(r.body);
@@ -544,14 +527,8 @@ static void ensure_network(void)
 {
     if (iv.QueryNetwork && (iv.QueryNetwork() & NET_CONNECTED)) return;
     long long t0 = clock_ms(CLOCK_MONOTONIC);
-    /* WLAN-Chip einschalten, bevor verbunden wird (wie KOReader): nach GoSleep ist er aus,
-     * und NetConnect öffnet dann sonst das WLAN-Menü. */
-    if (iv.WiFiPower) iv.WiFiPower(1);
     ensure_network_connect();
     diag_net_ms = (int)(clock_ms(CLOCK_MONOTONIC) - t0);
-    int ok = !iv.QueryNetwork || (iv.QueryNetwork() & NET_CONNECTED);
-    if (!ok && slept_gosleep) gosleep_broken = 1; /* zurück auf ForcingSleep, bis die App neu startet */
-    slept_gosleep = 0;
 }
 
 static void ensure_network_connect(void)
@@ -570,26 +547,15 @@ static void go_sleep(int disconnect)
         iv.NetDisconnect();
         if (iv.QueryNetwork) diag_net_after = iv.QueryNetwork();
     }
-    long long now = clock_ms(CLOCK_MONOTONIC);
-    if (tick_start) diag_work_ms = (int)(now - tick_start);
+    if (tick_start) diag_work_ms = (int)(clock_ms(CLOCK_MONOTONIC) - tick_start);
     tick_start = 0;
-    long long ms = next_tick_at - now - 1000; /* kurz vor dem nächsten Takt aufwachen */
-    if (sleepmethod && !gosleep_broken && iv.GoSleep && ms > 5000) {
-        slept_gosleep = 1;
-        diag_gosleep = iv.GoSleep((int)ms, sleepmethod == 2);
-        return;
-    }
     if (iv.ForcingSleep) iv.ForcingSleep();
 }
 
 static void tick(void);
 static void schedule_clock(void);
 
-static void schedule_tick(int ms)
-{
-    next_tick_at = clock_ms(CLOCK_MONOTONIC) + ms;
-    iv.SetHardTimer("hassframe_tick", tick, ms);
-}
+static void schedule_tick(int ms) { iv.SetHardTimer("hassframe_tick", tick, ms); }
 
 static void tick(void)
 {

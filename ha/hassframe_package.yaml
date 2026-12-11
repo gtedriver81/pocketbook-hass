@@ -47,7 +47,7 @@ input_number:
     name: PocketBook Lichtabfrage
     icon: mdi:lightbulb-auto
     min: 5
-    max: 600
+    max: 3600
     step: 5
     initial: 15
     unit_of_measurement: s
