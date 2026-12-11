@@ -32,8 +32,9 @@ python3 test/render.py $B/landscape.log build/preview-querformat.png
 mock_state '{"o": "Hochformat"}'
 
 echo "== Energiesparen: lange Lichtabfrage (WLAN trennen), dann Energiesparen aus"
-mock_state '{"lp": 120}'
+mock_state '{"lp": 120, "sm": "GoSleep"}'
 HASSFRAME_LOG=$B/sleep.log STUB_ROUNDS=2 $B/hassframe
+mock_state '{"sm": "Standard"}'
 mock_state '{"lp": 20, "ps": "off"}'
 HASSFRAME_LOG=$B/nosleep.log STUB_ROUNDS=2 $B/hassframe
 mock_state '{"ps": "on"}'
@@ -78,6 +79,7 @@ check "Energiesparen: WLAN getrennt bei 120 s" 'grep -q "NETDISCONNECT" $B/sleep
 check "Energiesparen aus: Schlafverbot wie bisher" 'grep -q "BANSLEEP" $B/nosleep.log && ! grep -q "^SLEEP" $B/nosleep.log'
 check "Uhr auf der Seite: Weckruf jede Minute (nach dem Laden des Layouts)" 'awk "/# --- tick 0/ {t=1} t && /TIMER hassframe_clock/ {n++; if (\$3 > 61000) bad=1} END {exit bad || !n}" $B/portrait.log'
 check "Diagnose (Wachanteil, WLAN, Schlafmodus) an HA gemeldet" 'grep -q "wach_prozent\":[0-9]" $B/mock.log && grep -q "schlafmodus\":1" $B/mock.log'
+check "Schlafmethode GoSleep aus HA: schläft bis kurz vor dem nächsten Takt" 'grep -q "GOSLEEP 119[0-9][0-9][0-9] 0" $B/sleep.log && grep -q "arbeit_ms\":[0-9]" $B/mock.log'
 check "Fehler 401 wird angezeigt" 'grep -q "Anmeldung abgelehnt" $B/badtoken.log'
 echo "Vorschauen: build/preview-*.png"
 exit $FAIL

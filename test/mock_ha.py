@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN = "testtoken"
 HERE = os.path.dirname(os.path.abspath(__file__))
-STATE = {"light": "on", "bri": 35, "iv": 2, "lp": 20, "o": "Hochformat", "ps": "on"}
+STATE = {"light": "on", "bri": 35, "iv": 2, "lp": 20, "o": "Hochformat", "ps": "on", "sm": "Standard"}
 
 ENTITIES = {
     "sensor.outdoor_temperature": ("Außentemperatur", "4,6", "°C"),
@@ -59,9 +59,9 @@ def render(tpl):
         texts = {m: "Guten Abend" for m in re.findall(r"'([A-Za-z0-9_-]+)': t_\d+", tpl)}
         d = {"e": e, "w": w, "t": texts}
         if "'light'" in tpl:
-            d.update(light=STATE["light"], bri=STATE["bri"], iv=STATE["iv"], lp=STATE["lp"], o=STATE["o"], ps=STATE["ps"])
+            d.update(light=STATE["light"], bri=STATE["bri"], iv=STATE["iv"], lp=STATE["lp"], o=STATE["o"], ps=STATE["ps"], sm=STATE["sm"])
         return json.dumps(d, ensure_ascii=False)
-    return f"{STATE['light']}|{STATE['bri']}|{STATE['iv']}|{STATE['lp']}|{STATE['o']}|{STATE['ps']}"
+    return f"{STATE['light']}|{STATE['bri']}|{STATE['iv']}|{STATE['lp']}|{STATE['o']}|{STATE['ps']}|{STATE['sm']}"
 
 
 class H(BaseHTTPRequestHandler):
