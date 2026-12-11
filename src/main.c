@@ -461,6 +461,19 @@ static void fetch_forecasts(int forced)
     last_forecast = now;
 }
 
+/* ---------- Diagnose: schläft das Gerät wirklich? ----------
+ * CLOCK_MONOTONIC steht im Ruhezustand still, CLOCK_BOOTTIME läuft weiter.
+ * Ihr Verhältnis zwischen zwei Meldungen = Anteil der Zeit, die das Gerät wach war. */
+static long long clock_ms(clockid_t id)
+{
+    struct timespec ts;
+    if (clock_gettime(id, &ts)) return 0;
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+static long long diag_mono, diag_boot; /* Stand bei der letzten Meldung */
+static int diag_net_ms = -1;          /* Dauer des letzten WLAN-Verbindens */
+static int diag_net_after = -1;       /* QueryNetwork() nach dem Trennen */
+
 static void report_battery(int force)
 {
     int b = iv.GetBatteryPower(), c = iv.IsCharging() ? 1 : 0;
@@ -468,10 +481,16 @@ static void report_battery(int force)
     if (!force && b == last_batt && c == last_chg && now - last_battery < cfg.battery_min * 60) return;
     char body[512], path[256];
     snprintf(path, sizeof path, "/api/states/%s", cfg.battery);
+    long long mono = clock_ms(CLOCK_MONOTONIC), boot = clock_ms(CLOCK_BOOTTIME);
+    int awake = -1;
+    if (diag_boot && boot > diag_boot) awake = (int)((mono - diag_mono) * 100 / (boot - diag_boot));
     snprintf(body, sizeof body,
         "{\"state\":\"%d\",\"attributes\":{\"unit_of_measurement\":\"%%\",\"device_class\":\"battery\","
-        "\"state_class\":\"measurement\",\"friendly_name\":\"PocketBook Akku\",\"charging\":%s}}",
-        b, c ? "true" : "false");
+        "\"state_class\":\"measurement\",\"friendly_name\":\"PocketBook Akku\",\"charging\":%s,"
+        "\"wach_prozent\":%d,\"wlan_verbinden_ms\":%d,\"wlan_nach_trennen\":%d,\"schlafmodus\":%d,"
+        "\"energiesparen\":%s}}",
+        b, c ? "true" : "false", awake, diag_net_ms, diag_net_after,
+        iv.GetSleepmode ? iv.GetSleepmode() : -1, powersave ? "true" : "false");
     http_resp r = ha(path, body);
     int ok = r.status == 200 || r.status == 201;
     free(r.body);
@@ -483,7 +502,7 @@ static void report_battery(int force)
         r = ha(path, body);
         free(r.body);
     }
-    if (ok) { last_batt = b; last_chg = c; last_battery = now; }
+    if (ok) { last_batt = b; last_chg = c; last_battery = now; diag_mono = mono; diag_boot = boot; }
 }
 
 /* einfacher Hash über alles, was den Bildschirminhalt bestimmt */
@@ -501,9 +520,17 @@ static void signature(char *out, size_t n)
 /* ======================================================================
  * Netzwerk / Timer
  * ==================================================================== */
+static void ensure_network_connect(void);
 static void ensure_network(void)
 {
     if (iv.QueryNetwork && (iv.QueryNetwork() & NET_CONNECTED)) return;
+    long long t0 = clock_ms(CLOCK_MONOTONIC);
+    ensure_network_connect();
+    diag_net_ms = (int)(clock_ms(CLOCK_MONOTONIC) - t0);
+}
+
+static void ensure_network_connect(void)
+{
     if (iv.NetConnectSilent) iv.NetConnectSilent(NULL);
     else if (iv.NetConnect2) iv.NetConnect2(NULL, 0);
     else if (iv.NetConnect) iv.NetConnect(NULL);
@@ -514,7 +541,10 @@ static void ensure_network(void)
 static void go_sleep(int disconnect)
 {
     if (!powersave || !last_fetch) return; /* erst nach der ersten Abfrage */
-    if (disconnect && iv.NetDisconnect) iv.NetDisconnect();
+    if (disconnect && iv.NetDisconnect) {
+        iv.NetDisconnect();
+        if (iv.QueryNetwork) diag_net_after = iv.QueryNetwork();
+    }
     if (iv.ForcingSleep) iv.ForcingSleep();
 }
 

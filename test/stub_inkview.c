@@ -72,6 +72,7 @@ void SetFrontlightEnabled(int e) { fl_enabled = e; lg("FRONTLIGHT enabled=%d", e
 void SetAutoPowerOff(int e) { lg("AUTOPOWEROFF %d", e); }
 void BanSleep(int s) { lg("BANSLEEP %d", s); }
 void ForcingSleep(void) { lg("SLEEP"); }
+int GetSleepmode(void) { return 1; }
 int NetDisconnect(void) { lg("NETDISCONNECT"); return 0; }
 int QueryNetwork(void) { return 0x0f00; }
 static int orient_n;

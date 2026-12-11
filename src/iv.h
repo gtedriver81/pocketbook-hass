@@ -72,7 +72,8 @@ typedef struct {
     void  (*SetFrontlightEnabled)(int en);
     void  (*SetAutoPowerOff)(int en);
     void  (*BanSleep)(int sec);
-    void  (*ForcingSleep)(void);   /* sofort schlafen, Hard-Timer wecken wieder */
+    void  (*ForcingSleep)(void);
+    int   (*GetSleepmode)(void);   /* sofort schlafen, Hard-Timer wecken wieder */
     int   (*NetDisconnect)(void);
     int   (*QueryNetwork)(void);
     int   (*NetConnect)(const char *name);
