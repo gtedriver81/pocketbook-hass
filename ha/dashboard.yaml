@@ -28,13 +28,7 @@ views:
             name: Aktualisierung alle
             icon: mdi:update
             features: [{ type: numeric-input, style: slider }]
-            grid_options: { columns: 6 }
-          - type: tile
-            entity: input_number.pocketbook_lichtabfrage
-            name: Licht prüfen alle
-            icon: mdi:lightbulb-auto
-            features: [{ type: numeric-input, style: slider }]
-            grid_options: { columns: 6 }
+            grid_options: { columns: 12 }
           - type: tile
             entity: sensor.pocketbook_akku
             name: Akku

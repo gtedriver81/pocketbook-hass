@@ -32,13 +32,11 @@ static struct {
     char light[128];
     char brightness[128];
     char refresh[128];   /* input_number: Aktualisierungsintervall in Minuten */
-    char lightpoll[128]; /* input_number: Lichtabfrage in Sekunden */
     char orientation[128]; /* input_select: Ausrichtung */
     char powersave[128];   /* input_boolean: Energiesparen (Schlafen zwischen den Abfragen) */
     char battery[128];
     char charging[128];
-    int poll;           /* s, Abfrage der Lichtsteuerung */
-    int interval;       /* s, Abfrage aller Daten */
+    int interval;       /* s, Abfrage aller Daten (nur wenn der refresh-Helfer fehlt) */
     int forecast_min;   /* min, Abfrage der Vorhersage */
     int battery_min;    /* min, Akku-Meldung an HA */
     int flash_min;      /* min, volles Neuzeichnen (gegen Geisterbilder) */
@@ -53,12 +51,10 @@ static void cfg_defaults(void)
     strcpy(cfg.light, "input_boolean.pocketbook_licht");
     strcpy(cfg.brightness, "input_number.pocketbook_helligkeit");
     strcpy(cfg.refresh, "input_number.pocketbook_intervall");
-    strcpy(cfg.lightpoll, "input_number.pocketbook_lichtabfrage");
     strcpy(cfg.orientation, "input_select.pocketbook_ausrichtung");
     strcpy(cfg.powersave, "input_boolean.pocketbook_energiesparen");
     strcpy(cfg.battery, "sensor.pocketbook_akku");
     strcpy(cfg.charging, "binary_sensor.pocketbook_ladt");
-    cfg.poll = 15;
     cfg.interval = 60;
     cfg.forecast_min = 30;
     cfg.battery_min = 5;
@@ -88,17 +84,16 @@ static int cfg_load_file(const char *path)
         char *k = trim(l), *v = trim(eq + 1);
 #define S(name) if (!strcmp(k, #name)) snprintf(cfg.name, sizeof cfg.name, "%s", v)
 #define I(name) if (!strcmp(k, #name)) cfg.name = atoi(v)
-        S(url); S(token); S(dashboard); S(light); S(brightness); S(refresh); S(lightpoll); S(orientation); S(powersave);
+        S(url); S(token); S(dashboard); S(light); S(brightness); S(refresh); S(orientation); S(powersave);
         S(battery); S(charging);
-        I(poll); I(interval); I(forecast_min); I(battery_min); I(flash_min); I(insecure);
+        I(interval); I(forecast_min); I(battery_min); I(flash_min); I(insecure);
 #undef S
 #undef I
     }
     fclose(f);
     size_t n = strlen(cfg.url);
     while (n && cfg.url[n - 1] == '/') cfg.url[--n] = 0;
-    if (cfg.poll < 5) cfg.poll = 5;
-    if (cfg.interval < cfg.poll) cfg.interval = cfg.poll;
+    if (cfg.interval < 5) cfg.interval = 5;
     snprintf(cfg.cfgpath, sizeof cfg.cfgpath, "%s", path);
     /* Layout-Cache neben der Konfiguration */
     const char *slash = strrchr(path, '/');
@@ -214,30 +209,17 @@ static http_resp ha(const char *path, const char *body)
 }
 
 static int ha_interval; /* s, aus HA (input_number.pocketbook_intervall), 0 = nicht gesetzt */
-static int ha_poll;     /* s, aus HA (input_number.pocketbook_lichtabfrage), 0 = nicht gesetzt */
 
-/* Takt der Lichtabfrage; zugleich der Grundtakt aller Abfragen */
-static int poll_interval(void)
-{
-    return ha_poll > 0 ? ha_poll : cfg.poll;
-}
-
+/* Takt der Aktualisierung: dabei werden auch Licht und Einstellungen abgefragt, sonst nie */
 static int fetch_interval(void)
 {
-    int s = ha_interval > 0 ? ha_interval : cfg.interval;
-    return s < poll_interval() ? poll_interval() : s;
+    return ha_interval > 0 ? ha_interval : cfg.interval;
 }
 
 /* Minuten aus HA; 0/ungültig -> cfg.interval aus hassframe.cfg */
 static void set_interval(int min)
 {
     ha_interval = min > 0 ? (min > 1440 ? 1440 : min) * 60 : 0;
-}
-
-/* Sekunden aus HA; 0/ungültig -> poll aus hassframe.cfg */
-static void set_poll(int sec)
-{
-    ha_poll = sec > 0 ? (sec < 5 ? 5 : sec > 3600 ? 3600 : sec) : 0;
 }
 
 /* Energiesparen: an, außer der Helfer steht ausdrücklich auf "off".
@@ -300,26 +282,6 @@ static int apply_orientation(const char *o)
     iv.SetOrientation(n);
     orient = n;
     return 1;
-}
-
-static void poll_light(void)
-{
-    char tpl[1024];
-    snprintf(tpl, sizeof tpl, "{{ states('%s') }}|{{ states('%s') | float(-1) | int }}|{{ states('%s') | float(0) | int }}"
-             "|{{ states('%s') | float(0) | int }}|{{ states('%s') }}|{{ states('%s') }}",
-             cfg.light, cfg.brightness, cfg.refresh, cfg.lightpoll, cfg.orientation, cfg.powersave);
-    http_resp r = render_template(tpl);
-    if (r.status == 200 && r.body) {
-        char *f[6] = { r.body };
-        int n = 1;
-        for (char *p = r.body; *p && n < 6; p++) if (*p == '|') { *p = 0; f[n++] = p + 1; }
-        if (n >= 2) apply_light(f[0], atoi(f[1]));
-        if (n >= 3) set_interval(atoi(f[2]));
-        if (n >= 4) set_poll(atoi(f[3]));
-        if (n >= 5 && apply_orientation(f[4])) force_fetch = 1; /* gleich neu zeichnen */
-        if (n >= 6) set_powersave(f[5]);
-    }
-    free(r.body);
 }
 
 /* ---------- Layout (Designer-Karte im Dashboard) ---------- */
@@ -390,8 +352,8 @@ static int fetch_data(void)
     char extra[1024];
     snprintf(extra, sizeof extra,
         ", 'light': states('%s'), 'bri': states('%s') | float(-1) | int,"
-        " 'iv': states('%s') | float(0) | int, 'lp': states('%s') | float(0) | int, 'o': states('%s'), 'ps': states('%s')",
-        cfg.light, cfg.brightness, cfg.refresh, cfg.lightpoll, cfg.orientation, cfg.powersave);
+        " 'iv': states('%s') | float(0) | int, 'o': states('%s'), 'ps': states('%s')",
+        cfg.light, cfg.brightness, cfg.refresh, cfg.orientation, cfg.powersave);
     char *tpl = hf_template(layout, extra);
     if (!tpl) { snprintf(status_err, sizeof status_err, "Speicher"); return -1; }
     http_resp r = render_template(tpl);
@@ -412,7 +374,6 @@ static int fetch_data(void)
     data = v; data_raw = r.body;
     apply_light(json_str(json_get(data, "light"), ""), (int)json_num(json_get(data, "bri"), -1));
     set_interval((int)json_num(json_get(data, "iv"), 0));
-    set_poll((int)json_num(json_get(data, "lp"), 0));
     apply_orientation(json_str(json_get(data, "o"), NULL));
     set_powersave(json_str(json_get(data, "ps"), ""));
     return 0;
@@ -561,10 +522,10 @@ static void tick(void)
 {
     time_t now = time(NULL);
     tick_start = clock_ms(CLOCK_MONOTONIC);
-    if (!powersave && iv.BanSleep) iv.BanSleep(poll_interval() * 2 + 30);
+    if (!powersave && iv.BanSleep) iv.BanSleep(fetch_interval() * 2 + 30);
     ensure_network();
 
-    if (force_fetch || now - last_fetch >= fetch_interval()) {
+    {   /* jeder Takt ist eine Aktualisierung (Werte, Licht, Einstellungen) */
         int forced = force_fetch;
         force_fetch = 0;
         last_fetch = now;
@@ -584,11 +545,9 @@ static void tick(void)
         } else {
             draw_partial(1, 0); /* Inhalt gleich: nur Fußzeile (Stand/Akku) auffrischen */
         }
-    } else {
-        poll_light();
     }
-    schedule_tick(force_fetch ? 50 : poll_interval() * 1000);
-    if (!force_fetch) go_sleep(poll_interval() >= 60);
+    schedule_tick(force_fetch ? 50 : fetch_interval() * 1000);
+    if (!force_fetch) go_sleep(fetch_interval() >= 60);
 }
 
 static int page_has_clock(void)

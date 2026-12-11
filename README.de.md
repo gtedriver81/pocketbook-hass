@@ -58,8 +58,7 @@ Sonst trägst du die abweichenden IDs in `hassframe.cfg` ein.
 | Dropdown | `input_select.pocketbook_ausrichtung` | Optionen genau so: `Hochformat`, `Querformat`, `Hochformat (gedreht)`, `Querformat (gedreht)` |
 | Schalter | `input_boolean.pocketbook_licht` | Beleuchtung an/aus |
 | Zahlenwert | `input_number.pocketbook_helligkeit` | 1–100, Einheit % |
-| Zahlenwert | `input_number.pocketbook_intervall` | 1–60, Einheit min: wie oft alle Werte neu geladen werden |
-| Zahlenwert | `input_number.pocketbook_lichtabfrage` | 5–3600, Einheit s: wie oft Licht und Einstellungen abgefragt werden. Kurz = Licht reagiert schnell, lang = Akku hält länger |
+| Zahlenwert | `input_number.pocketbook_intervall` | 1–60, Einheit min: wie oft der Reader aktualisiert. Jede Aktualisierung lädt alle Werte neu und prüft Licht und Einstellungen; dazwischen schläft der Reader. Kurz = Änderungen erscheinen schnell, lang = Akku hält länger |
 | Schalter | `input_boolean.pocketbook_energiesparen` | Energiesparen (Standard an, auch wenn der Helfer fehlt): Der Reader schläft zwischen den Abfragen |
 
 Tipp: Beim Anlegen bestimmt der Name die Entitäts-ID. Nenn den Helfer also zuerst z. B. `pocketbook_licht` und benenn ihn danach um.
@@ -140,11 +139,9 @@ Pflicht sind nur `url` und `token`. Alles andere stellst du in HA ein.
 | `light` | `input_boolean.pocketbook_licht` | Helfer für die Beleuchtung |
 | `brightness` | `input_number.pocketbook_helligkeit` | Helfer für die Helligkeit (1–100) |
 | `refresh` | `input_number.pocketbook_intervall` | Aktualisierungsintervall in Minuten |
-| `lightpoll` | `input_number.pocketbook_lichtabfrage` | Lichtabfrage in Sekunden |
 | `powersave` | `input_boolean.pocketbook_energiesparen` | Energiesparen an/aus |
 | `battery` | `sensor.pocketbook_akku` | Sensor, an den die App den Akkustand meldet |
 | `charging` | `binary_sensor.pocketbook_ladt` | Sensor, an den die App den Ladezustand meldet |
-| `poll` | `15` | Sekunden, nur wenn der Helfer `lightpoll` fehlt |
 | `interval` | `60` | Sekunden, nur wenn der Helfer `refresh` fehlt |
 | `forecast_min` | `30` | Minuten zwischen zwei Abrufen der Vorhersage |
 | `battery_min` | `5` | Minuten zwischen zwei Akkumeldungen (bei Änderung sofort) |
@@ -166,24 +163,25 @@ Nach einem HA-Neustart fehlen sie bis zur nächsten Meldung (höchstens 5 Minute
 
 ### Akkulaufzeit
 
-Mit **Energiesparen** (Standard) schläft der Reader zwischen zwei Abfragen, so wie beim Lesen zwischen zwei Seiten.
-Ein Timer weckt ihn zur nächsten Abfrage.
+Mit **Energiesparen** (Standard) schläft der Reader zwischen zwei Aktualisierungen, so wie beim Lesen zwischen zwei Seiten.
+Ein Timer weckt ihn zur nächsten Aktualisierung.
 
-- Das WLAN wird zwischen den Abfragen getrennt, wenn die Lichtabfrage mindestens 60 s beträgt. Das Wiederverbinden
+- Es gibt nur einen Takt: die **Aktualisierung**. Licht, Helligkeit, Ausrichtung und Energiesparen werden bei jeder
+  Aktualisierung geprüft, nicht dazwischen. Eine Änderung in HA erscheint also spätestens bei der nächsten Aktualisierung.
+- Das WLAN wird zwischen den Aktualisierungen getrennt, wenn sie mindestens 60 s auseinanderliegen. Das Wiederverbinden
   dauert einige Sekunden, bei kürzeren Abständen bleibt das WLAN deshalb an.
-- Ein **Uhr**-Widget auf der Seite weckt den Reader jede Minute. Ohne Uhr wacht er nur zu den Abfragen und um Mitternacht (Datum) auf.
+- Ein **Uhr**-Widget auf der Seite weckt den Reader jede Minute. Ohne Uhr wacht er nur zu den Aktualisierungen und um Mitternacht (Datum) auf.
 - Nach jedem Aufwachen bleibt die Firmware des Readers noch etwa 1½ Minuten wach, bevor sie wieder schläft. Den Akku
-  kostet also die Zahl der Weckvorgänge, und die bestimmt die **Lichtabfrage** (die Aktualisierung legt nur fest, wie oft
-  die Seite neu gezeichnet wird). Gemessen auf einem PocketBook Touch HD (PB631) mit ausgeschaltetem Licht:
+  kostet also die Zahl der Weckvorgänge, und die bestimmt die **Aktualisierung**. Gemessen auf einem PocketBook Touch HD (PB631)
+  mit ausgeschaltetem Licht:
 
-  | Lichtabfrage | Wach | Akku hält etwa |
+  | Aktualisierung alle | Wach | Akku hält etwa |
   |---|---|---|
   | 10 min | ~18 % der Zeit | 3–4 Tage |
   | 30 min | ~6 % | ~10 Tage |
   | 60 min | ~3 % | 2–3 Wochen (geschätzt) |
 
-- Am längsten hält der Akku ohne Uhr-Widget und mit Lichtabfrage und Aktualisierung so lang wie für dich vertretbar
-  (z. B. beide 60 min). Änderungen am Licht dauern dann allerdings auch bis zu so lange.
+- Am längsten hält der Akku ohne Uhr-Widget und mit einer Aktualisierung so selten wie für dich vertretbar (z. B. 60 min).
 
 Energiesparen aus = der Reader schläft nie und das WLAN bleibt verbunden. Das kostet mehrere Prozent Akku pro Stunde,
 also nur mit USB-Netzteil verwenden.

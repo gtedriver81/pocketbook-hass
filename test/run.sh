@@ -31,10 +31,12 @@ HASSFRAME_LOG=$B/landscape.log $B/hassframe
 python3 test/render.py $B/landscape.log build/preview-querformat.png
 mock_state '{"o": "Hochformat"}'
 
-echo "== Energiesparen: lange Lichtabfrage (WLAN trennen), dann Energiesparen aus"
-mock_state '{"lp": 120}'
+echo "== Energiesparen: kurzer Takt aus hassframe.cfg (WLAN bleibt), dann Energiesparen aus"
+mock_state '{"iv": 0}'
+echo "interval = 20" >> $B/hassframe.cfg
 HASSFRAME_LOG=$B/sleep.log STUB_ROUNDS=2 $B/hassframe
-mock_state '{"lp": 20, "ps": "off"}'
+sed -i '/^interval = 20$/d' $B/hassframe.cfg
+mock_state '{"iv": 2, "ps": "off"}'
 HASSFRAME_LOG=$B/nosleep.log STUB_ROUNDS=2 $B/hassframe
 mock_state '{"ps": "on"}'
 
@@ -68,13 +70,13 @@ check "Kachelname aus dem Layout" 'grep -q "TEXT .*Schlafzimmer$" $B/portrait.lo
 check "Akku an HA gemeldet" 'grep -q "/api/states/sensor.pocketbook_akku" $B/mock.log'
 check "Ladezustand an HA gemeldet" 'grep -q "/api/states/binary_sensor.pocketbook_ladt" $B/mock.log'
 check "Vorhersage abgefragt" 'grep -q "get_forecasts" $B/mock.log'
-check "Intervall + Lichtabfrage aus HA abgefragt" 'grep -q "pocketbook_intervall" $B/mock.log && grep -q "pocketbook_lichtabfrage" $B/mock.log'
-check "Takt 20 s aus HA übernommen" 'grep -q "TIMER hassframe_tick 20000" $B/portrait.log'
+check "Aktualisierung aus HA abgefragt, keine eigene Lichtabfrage mehr" 'grep -q "pocketbook_intervall" $B/mock.log && ! grep -q "lichtabfrage" $B/mock.log'
+check "Takt = Aktualisierung aus HA (2 min)" 'grep -q "TIMER hassframe_tick 120000" $B/portrait.log && ! grep "TIMER hassframe_tick" $B/portrait.log | grep -qvE " (50|300|120000)$"'
 check "Querformat aus HA übernommen" 'grep -q "ORIENT 1 1448 1072" $B/landscape.log && grep -q "TEXT .*Temperaturen" $B/landscape.log'
 check "Offline: Layout aus Zwischenspeicher" 'grep -q "TEXT .*Schlafzimmer$" $B/offline.log && grep -q "TEXT .*Fehler: " $B/offline.log'
 check "Energiesparen: schläft nach der Abfrage, kein Schlafverbot" 'grep -q "^SLEEP" $B/portrait.log && ! grep -q "BANSLEEP" $B/portrait.log'
-check "Energiesparen: WLAN bleibt bei 20 s verbunden" '! grep -q "NETDISCONNECT" $B/portrait.log'
-check "Energiesparen: WLAN getrennt bei 120 s" 'grep -q "NETDISCONNECT" $B/sleep.log && grep -q "TIMER hassframe_tick 120000" $B/sleep.log'
+check "Energiesparen: WLAN bleibt bei 20 s verbunden" '! grep -q "NETDISCONNECT" $B/sleep.log && grep -q "TIMER hassframe_tick 20000" $B/sleep.log'
+check "Energiesparen: WLAN getrennt bei 2 min" 'grep -q "NETDISCONNECT" $B/portrait.log'
 check "Energiesparen aus: Schlafverbot wie bisher" 'grep -q "BANSLEEP" $B/nosleep.log && ! grep -q "^SLEEP" $B/nosleep.log'
 check "Uhr auf der Seite: Weckruf jede Minute (nach dem Laden des Layouts)" 'awk "/# --- tick 0/ {t=1} t && /TIMER hassframe_clock/ {n++; if (\$3 > 61000) bad=1} END {exit bad || !n}" $B/portrait.log'
 check "Diagnose (Wachanteil, WLAN, Schlafmodus) an HA gemeldet" 'grep -q "wach_prozent\":[0-9]" $B/mock.log && grep -q "arbeit_ms\":[0-9]" $B/mock.log && grep -q "schlafmodus\":1" $B/mock.log'

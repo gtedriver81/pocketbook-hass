@@ -61,12 +61,11 @@ or you change them in `hassframe.cfg`.
 | Dropdown | `input_select.pocketbook_ausrichtung` | Exactly these four options (portrait, landscape, portrait rotated, landscape rotated): `Hochformat`, `Querformat`, `Hochformat (gedreht)`, `Querformat (gedreht)` |
 | Toggle | `input_boolean.pocketbook_licht` | Front light on/off |
 | Number | `input_number.pocketbook_helligkeit` | 1–100, unit % |
-| Number | `input_number.pocketbook_intervall` | 1–60, unit min: how often all values are reloaded |
-| Number | `input_number.pocketbook_lichtabfrage` | 5–3600, unit s: how often light and settings are checked. Short = light reacts fast, long = longer battery life |
+| Number | `input_number.pocketbook_intervall` | 1–60, unit min: how often the reader updates. Each update reloads all values and checks light and settings; in between the reader sleeps. Short = changes show up fast, long = longer battery life |
 | Toggle | `input_boolean.pocketbook_energiesparen` | Power saving (default on, also when the helper is missing): the reader sleeps between updates |
 
 The default entity IDs are German (*Ausrichtung* = orientation, *Licht* = light, *Helligkeit* = brightness,
-*Intervall* = interval, *Lichtabfrage* = light poll; the app's own sensors: *Akku* = battery, *lädt* = charging). You can use any IDs: set them in `hassframe.cfg`.
+*Intervall* = interval; the app's own sensors: *Akku* = battery, *lädt* = charging). You can use any IDs: set them in `hassframe.cfg`.
 The option texts of the orientation dropdown must stay as listed, because the app and the designer look for them.
 
 Tip: when you create a helper, the name determines the entity ID. So name it e.g. `pocketbook_licht` first and rename it afterwards.
@@ -149,11 +148,9 @@ Only `url` and `token` are required. Everything else is set in HA.
 | `light` | `input_boolean.pocketbook_licht` | Front light helper |
 | `brightness` | `input_number.pocketbook_helligkeit` | Brightness helper (1–100) |
 | `refresh` | `input_number.pocketbook_intervall` | Reload interval in minutes |
-| `lightpoll` | `input_number.pocketbook_lichtabfrage` | Light/settings poll interval in seconds |
 | `powersave` | `input_boolean.pocketbook_energiesparen` | Power saving on/off |
 | `battery` | `sensor.pocketbook_akku` | Sensor the app reports the battery level to |
 | `charging` | `binary_sensor.pocketbook_ladt` | Sensor the app reports charging to |
-| `poll` | `15` | Seconds, used only if the `lightpoll` helper is missing |
 | `interval` | `60` | Seconds, used only if the `refresh` helper is missing |
 | `forecast_min` | `30` | Minutes between forecast updates |
 | `battery_min` | `5` | Minutes between battery reports (also sent immediately on change) |
@@ -178,22 +175,23 @@ they are missing until the next report (at most 5 minutes later).
 With **power saving** on (default), the reader sleeps between two updates, like it does between two pages
 when you read. A timer wakes it up for the next update.
 
-- Wi-Fi is switched off between updates when the light poll is at least 60 s. Reconnecting takes a few seconds,
-  so with shorter polls Wi-Fi stays on.
+- There is one rhythm: the **refresh interval**. Light, brightness, orientation and power saving are checked at
+  each update, not in between. A change in HA therefore shows up at the next update at the latest.
+- Wi-Fi is switched off between updates when they are at least 60 s apart. Reconnecting takes a few seconds,
+  so with shorter intervals Wi-Fi stays on.
 - A **clock** widget on the page wakes the reader every minute. Without a clock it only wakes for the updates
   and at midnight (date).
 - After each wake-up the reader's firmware stays awake for about 1½ minutes before it goes back to sleep. So what
-  costs battery is the number of wake-ups, set by the **light poll** (the refresh interval only decides how often
-  the page is redrawn). Measured on a PocketBook Touch HD (PB631) with the light off:
+  costs battery is the number of wake-ups, i.e. the **refresh interval**. Measured on a PocketBook Touch HD (PB631)
+  with the light off:
 
-  | Light poll | Awake | Battery lasts about |
+  | Refresh interval | Awake | Battery lasts about |
   |---|---|---|
   | 10 min | ~18 % of the time | 3–4 days |
   | 30 min | ~6 % | ~10 days |
   | 60 min | ~3 % | 2–3 weeks (estimate) |
 
-- The best battery life: no clock widget, light poll and refresh interval as long as you can accept (e.g. both 60 min).
-  Changes to the light then also take up to that long.
+- The best battery life: no clock widget and a refresh interval as long as you can accept (e.g. 60 min).
 
 Power saving off = the reader never sleeps and Wi-Fi stays connected. That uses several percent of the battery
 per hour, so only use it on a USB power supply.

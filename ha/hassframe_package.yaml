@@ -41,13 +41,4 @@ input_number:
     min: 1
     max: 60
     step: 1
-    initial: 1
     unit_of_measurement: min
-  pocketbook_lichtabfrage:
-    name: PocketBook Lichtabfrage
-    icon: mdi:lightbulb-auto
-    min: 5
-    max: 3600
-    step: 5
-    initial: 15
-    unit_of_measurement: s
