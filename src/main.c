@@ -682,6 +682,12 @@ static void ensure_network(void)
     long long t0 = clock_ms(CLOCK_MONOTONIC);
     if (radio_off && iv.WiFiPower) iv.WiFiPower(1); /* Chip wieder einschalten (wie KOReader) */
     ensure_network_connect();
+    if (radio_off && iv.QueryNetwork && !(iv.QueryNetwork() & NET_CONNECTED)) {
+        /* Hat die Firmware zwischendurch selbst ins Netz gewollt, reicht WiFiPower(1)
+         * nicht mehr ("Network unavailable"): Schalter der Firmware wieder an, neu verbinden. */
+        netagent("wifi on");
+        ensure_network_connect();
+    }
     diag_net_ms = (int)(clock_ms(CLOCK_MONOTONIC) - t0);
     if (radio_off) {
         int ok = !iv.QueryNetwork || (iv.QueryNetwork() & NET_CONNECTED);

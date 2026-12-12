@@ -89,6 +89,7 @@ check "WLAN-Chip nach dem Trennen abgeschaltet (WiFiPower 0 + netagent wifi off)
 check "Prozess-Diagnose an HA gemeldet" 'grep -q "cpu_top.:.[a-z]" $B/mock.log && grep -q "prozesse_gestartet.:[0-9]" $B/mock.log && grep -q "cpu_prozent.:[0-9]" $B/mock.log'
 check "netagent-Status an HA gemeldet" 'grep -q "netagent.:.nagtpid=123; wifiready=0" $B/mock.log'
 check "WLAN-Chip vor dem Verbinden wieder an" 'grep -A1 "WIFIPOWER 1" $B/portrait.log | grep -q "NETCONNECT ok"'
+check "Verbindung scheitert: Firmware-WLAN-Schalter wieder an (netagent wifi on)" 'grep -q "^wifi on" $B/netagent.log'
 check "Verbindung klappt nach dem Abschalten zweimal nicht: Chip bleibt an" 'test $(grep -c "WIFIPOWER 0" $B/netfail.log) -eq 2'
 check "IP und Chip-Status an HA gemeldet" 'grep -q "wlan_chip_nach_trennen" $B/mock.log && grep -q "\"ip\":" $B/mock.log'
 check "Diagnose (Wachanteil, WLAN, Schlafmodus) an HA gemeldet" 'grep -q "wach_prozent\":[0-9]" $B/mock.log && grep -q "arbeit_ms\":[0-9]" $B/mock.log && grep -q "schlafmodus\":1" $B/mock.log'
