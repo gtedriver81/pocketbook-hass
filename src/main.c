@@ -22,6 +22,8 @@
 #include <time.h>
 #include <unistd.h>
 #include <arpa/inet.h>
+#include <ctype.h>
+#include <dirent.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <sys/ioctl.h>
@@ -507,16 +509,132 @@ static void netagent_status(void)
 static int diag_work_ms = -1;         /* Dauer der letzten Abfrage bis zum Einschlafen */
 static long long tick_start;          /* CLOCK_MONOTONIC, ms */
 
+/* ---------- Prozess-Diagnose: wer hat seit der letzten Meldung Rechenzeit verbraucht ----------
+ * Pro Prozess utime+stime+cutime+cstime aus /proc/<pid>/stat. cutime/cstime enthalten die Zeit
+ * beendeter Kinder: ein Dienst, der tausende kurze Prozesse startet, taucht so selbst auf. */
+#define PMAX 400
+typedef struct { int pid; char comm[16]; unsigned long long t; } pstat;
+static pstat pprev[PMAX];
+static int npprev = -1;              /* -1 = noch keine Messung */
+static unsigned long long forks_prev, cpu_busy_prev, cpu_total_prev;
+static char diag_top[160] = "";
+static long diag_forks = -1;
+static int diag_cpu = -1;
+
+static int read_pstat(int pid, pstat *o)
+{
+    char path[64], buf[512];
+    snprintf(path, sizeof path, "/proc/%d/stat", pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    char *l = strchr(buf, '('), *r = strrchr(buf, ')');
+    if (!l || !r || r < l) return 0;
+    size_t cl = (size_t)(r - l - 1);
+    if (cl >= sizeof o->comm) cl = sizeof o->comm - 1;
+    size_t k = 0;
+    for (size_t i = 0; i < cl; i++) {
+        char c = l[1 + i];
+        o->comm[k++] = (isalnum((unsigned char)c) || strchr("_-.:/", c)) ? c : '_';
+    }
+    o->comm[k] = 0;
+    o->pid = pid;
+    /* Felder nach ")": 3 state … 14 utime 15 stime 16 cutime 17 cstime */
+    unsigned long long v[4] = { 0 };
+    char *p = r + 2;
+    for (int field = 3; field <= 17 && *p; field++) {
+        char *e;
+        unsigned long long x = strtoull(p, &e, 10);
+        if (field >= 14) v[field - 14] = x;
+        p = strchr(p, ' ');
+        if (!p) break;
+        p++;
+    }
+    o->t = v[0] + v[1] + v[2] + v[3];
+    return 1;
+}
+
+static void proc_stat(unsigned long long *forks, unsigned long long *busy, unsigned long long *total)
+{
+    *forks = *busy = *total = 0;
+    FILE *f = fopen("/proc/stat", "r");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        unsigned long long a[8] = { 0 };
+        if (!strncmp(line, "cpu ", 4)) {
+            sscanf(line + 4, "%llu %llu %llu %llu %llu %llu %llu %llu",
+                   &a[0], &a[1], &a[2], &a[3], &a[4], &a[5], &a[6], &a[7]);
+            for (int i = 0; i < 8; i++) *total += a[i];
+            *busy = *total - a[3] - a[4]; /* ohne idle und iowait */
+        } else if (!strncmp(line, "processes ", 10)) {
+            *forks = strtoull(line + 10, NULL, 10);
+        }
+    }
+    fclose(f);
+}
+
+static void proc_diag(void)
+{
+    static pstat cur[PMAX];
+    int n = 0;
+    DIR *d = opendir("/proc");
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) && n < PMAX) {
+        int pid = atoi(e->d_name);
+        if (pid > 0 && read_pstat(pid, &cur[n])) n++;
+    }
+    closedir(d);
+    unsigned long long forks, busy, total;
+    proc_stat(&forks, &busy, &total);
+    if (npprev >= 0) {
+        /* Verbrauch pro Name zusammenzählen, die drei größten melden */
+        struct { char comm[16]; unsigned long long d; } agg[PMAX];
+        int na = 0;
+        for (int i = 0; i < n; i++) {
+            unsigned long long base = 0;
+            for (int j = 0; j < npprev; j++)
+                if (pprev[j].pid == cur[i].pid && !strcmp(pprev[j].comm, cur[i].comm)) { base = pprev[j].t; break; }
+            unsigned long long dt = cur[i].t > base ? cur[i].t - base : 0;
+            if (!dt) continue;
+            int a = 0;
+            while (a < na && strcmp(agg[a].comm, cur[i].comm)) a++;
+            if (a == na) { snprintf(agg[na].comm, sizeof agg[na].comm, "%s", cur[i].comm); agg[na].d = 0; na++; }
+            agg[a].d += dt;
+        }
+        long hz = sysconf(_SC_CLK_TCK);
+        if (hz <= 0) hz = 100;
+        diag_top[0] = 0;
+        for (int k = 0; k < 3; k++) {
+            int best = -1;
+            for (int a = 0; a < na; a++) if (agg[a].d && (best < 0 || agg[a].d > agg[best].d)) best = a;
+            if (best < 0) break;
+            size_t l = strlen(diag_top);
+            snprintf(diag_top + l, sizeof diag_top - l, "%s%s %.1fs", l ? ", " : "", agg[best].comm, (double)agg[best].d / hz);
+            agg[best].d = 0;
+        }
+        diag_forks = (long)(forks - forks_prev);
+        diag_cpu = total > cpu_total_prev ? (int)((busy - cpu_busy_prev) * 100 / (total - cpu_total_prev)) : -1;
+    }
+    memcpy(pprev, cur, sizeof(pstat) * (size_t)n);
+    npprev = n;
+    forks_prev = forks; cpu_busy_prev = busy; cpu_total_prev = total;
+}
+
 static void report_battery(int force)
 {
     int b = iv.GetBatteryPower(), c = iv.IsCharging() ? 1 : 0;
     time_t now = time(NULL);
     if (!force && b == last_batt && c == last_chg && now - last_battery < cfg.battery_min * 60) return;
-    char body[1024], path[256];
+    char body[1536], path[256];
     snprintf(path, sizeof path, "/api/states/%s", cfg.battery);
     long long mono = clock_ms(CLOCK_MONOTONIC), boot = clock_ms(CLOCK_BOOTTIME);
     char ip[INET_ADDRSTRLEN];
     wlan_ip(ip, sizeof ip);
+    proc_diag();
     int awake = -1;
     if (diag_boot && boot > diag_boot) awake = (int)((mono - diag_mono) * 100 / (boot - diag_boot));
     snprintf(body, sizeof body,
@@ -524,10 +642,10 @@ static void report_battery(int force)
         "\"state_class\":\"measurement\",\"friendly_name\":\"PocketBook Akku\",\"charging\":%s,"
         "\"wach_prozent\":%d,\"wlan_verbinden_ms\":%d,\"wlan_nach_trennen\":%d,\"schlafmodus\":%d,"
         "\"energiesparen\":%s,\"arbeit_ms\":%d,\"wlan_chip_nach_trennen\":%d,"
-        "\"wlan_chip_bleibt_an\":%s,\"ip\":\"%s\",\"netagent\":\"%s\"}}",
+        "\"wlan_chip_bleibt_an\":%s,\"ip\":\"%s\",\"netagent\":\"%s\",\"cpu_top\":\"%s\",\"prozesse_gestartet\":%ld,\"cpu_prozent\":%d}}",
         b, c ? "true" : "false", awake, diag_net_ms, diag_net_after,
         iv.GetSleepmode ? iv.GetSleepmode() : -1, powersave ? "true" : "false", diag_work_ms,
-        diag_iface_after, radio_keep_on ? "true" : "false", ip, diag_agent);
+        diag_iface_after, radio_keep_on ? "true" : "false", ip, diag_agent, diag_top, diag_forks, diag_cpu);
     http_resp r = ha(path, body);
     int ok = r.status == 200 || r.status == 201;
     free(r.body);
