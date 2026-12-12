@@ -465,15 +465,34 @@ static void wlan_ip(char *out, size_t n)
     close(fd);
 }
 
-/* netagent (Firmware) schaltet den Chip auf manchen Geräten erst damit wirklich ab */
-static void netagent(const char *args)
+/* Wie die Firmware (netagent) ihr WLAN sieht, zur Diagnose an HA. "netagent status"
+ * gibt Zeilen wie nagtpid=…, wifiready=… aus und beendet sich. Nur Zeichen, die in
+ * JSON unbedenklich sind; Zeilen mit "; " getrennt. */
+static char diag_agent[200] = "";
+static void netagent_status(void)
 {
     const char *bin = getenv("HASSFRAME_NETAGENT");
     if (!bin) bin = "/ebrmain/bin/netagent";
-    if (access(bin, X_OK) != 0) return;
+    diag_agent[0] = 0;
+    if (access(bin, X_OK) != 0) { snprintf(diag_agent, sizeof diag_agent, "kein netagent"); return; }
     char cmd[300];
-    snprintf(cmd, sizeof cmd, "%s %s >/dev/null 2>&1", bin, args);
-    if (system(cmd) == -1) { /* egal */ }
+    snprintf(cmd, sizeof cmd, "if command -v timeout >/dev/null 2>&1; then timeout 5 %s status; else %s status; fi 2>&1", bin, bin);
+    FILE *p = popen(cmd, "r");
+    if (!p) return;
+    size_t n = 0;
+    int c, last = ' ';
+    while ((c = fgetc(p)) != EOF && n + 3 < sizeof diag_agent) {
+        if (c == '\n' || c == '\r') {
+            if (n && last != ' ') { diag_agent[n++] = ';'; diag_agent[n++] = ' '; last = ' '; }
+            continue;
+        }
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("=_-.:/ ", c)) {
+            diag_agent[n++] = (char)c; last = c;
+        }
+    }
+    while (n && (diag_agent[n - 1] == ' ' || diag_agent[n - 1] == ';')) n--;
+    diag_agent[n] = 0;
+    pclose(p);
 }
 static int diag_work_ms = -1;         /* Dauer der letzten Abfrage bis zum Einschlafen */
 static long long tick_start;          /* CLOCK_MONOTONIC, ms */
@@ -495,10 +514,10 @@ static void report_battery(int force)
         "\"state_class\":\"measurement\",\"friendly_name\":\"PocketBook Akku\",\"charging\":%s,"
         "\"wach_prozent\":%d,\"wlan_verbinden_ms\":%d,\"wlan_nach_trennen\":%d,\"schlafmodus\":%d,"
         "\"energiesparen\":%s,\"arbeit_ms\":%d,\"wlan_chip_nach_trennen\":%d,"
-        "\"wlan_chip_bleibt_an\":%s,\"ip\":\"%s\"}}",
+        "\"wlan_chip_bleibt_an\":%s,\"ip\":\"%s\",\"netagent\":\"%s\"}}",
         b, c ? "true" : "false", awake, diag_net_ms, diag_net_after,
         iv.GetSleepmode ? iv.GetSleepmode() : -1, powersave ? "true" : "false", diag_work_ms,
-        diag_iface_after, radio_keep_on ? "true" : "false", ip);
+        diag_iface_after, radio_keep_on ? "true" : "false", ip, diag_agent);
     http_resp r = ha(path, body);
     int ok = r.status == 200 || r.status == 201;
     free(r.body);
@@ -559,15 +578,15 @@ static void go_sleep(int disconnect)
     if (disconnect && iv.NetDisconnect) {
         iv.NetDisconnect();
         /* NetDisconnect trennt nur, der Chip bliebe an und zöge im Schlaf Strom.
-         * Ganz abschalten wie die KOReader-Patches (ohne "net off", das schaltet das
-         * Netz systemweit ab und fragt beim nächsten Verbinden nach). */
+         * Nur WiFiPower(0), ohne "netagent wifi off": das stellt den WLAN-Schalter der
+         * Firmware auf aus, und deren eigene Dienste öffneten dann die Netzwerksuche. */
         if (!radio_keep_on && iv.WiFiPower) {
             iv.WiFiPower(0);
-            netagent("wifi off");
             radio_off = 1;
         }
         if (iv.QueryNetwork) diag_net_after = iv.QueryNetwork();
         diag_iface_after = iface_exists();
+        netagent_status();
     }
     if (tick_start) diag_work_ms = (int)(clock_ms(CLOCK_MONOTONIC) - tick_start);
     tick_start = 0;
