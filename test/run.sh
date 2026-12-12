@@ -85,7 +85,7 @@ check "Energiesparen: WLAN bleibt bei 20 s verbunden" '! grep -q "NETDISCONNECT"
 check "Energiesparen: WLAN getrennt bei 2 min" 'grep -q "NETDISCONNECT" $B/portrait.log'
 check "Energiesparen aus: Schlafverbot wie bisher" 'grep -q "BANSLEEP" $B/nosleep.log && ! grep -q "^SLEEP" $B/nosleep.log'
 check "Uhr auf der Seite: Weckruf jede Minute (nach dem Laden des Layouts)" 'awk "/# --- tick 0/ {t=1} t && /TIMER hassframe_clock/ {n++; if (\$3 > 61000) bad=1} END {exit bad || !n}" $B/portrait.log'
-check "WLAN-Chip nach dem Trennen abgeschaltet, Schalter der Firmware bleibt (kein netagent wifi off)" 'grep -A1 "NETDISCONNECT" $B/portrait.log | grep -q "WIFIPOWER 0" && ! grep -q "wifi off" $B/netagent.log && grep -q "^status" $B/netagent.log'
+check "WLAN-Chip nach dem Trennen abgeschaltet (WiFiPower 0 + netagent wifi off)" 'grep -A1 "NETDISCONNECT" $B/portrait.log | grep -q "WIFIPOWER 0" && grep -q "^wifi off" $B/netagent.log && grep -q "^status" $B/netagent.log'
 check "netagent-Status an HA gemeldet" 'grep -q "netagent.:.nagtpid=123; wifiready=0" $B/mock.log'
 check "WLAN-Chip vor dem Verbinden wieder an" 'grep -A1 "WIFIPOWER 1" $B/portrait.log | grep -q "NETCONNECT ok"'
 check "Verbindung klappt nach dem Abschalten zweimal nicht: Chip bleibt an" 'test $(grep -c "WIFIPOWER 0" $B/netfail.log) -eq 2'

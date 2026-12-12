@@ -468,6 +468,16 @@ static void wlan_ip(char *out, size_t n)
 /* Wie die Firmware (netagent) ihr WLAN sieht, zur Diagnose an HA. "netagent status"
  * gibt Zeilen wie nagtpid=…, wifiready=… aus und beendet sich. Nur Zeichen, die in
  * JSON unbedenklich sind; Zeilen mit "; " getrennt. */
+static void netagent(const char *args)
+{
+    const char *bin = getenv("HASSFRAME_NETAGENT");
+    if (!bin) bin = "/ebrmain/bin/netagent";
+    if (access(bin, X_OK) != 0) return;
+    char cmd[300];
+    snprintf(cmd, sizeof cmd, "%s %s >/dev/null 2>&1", bin, args);
+    if (system(cmd) == -1) { /* egal */ }
+}
+
 static char diag_agent[200] = "";
 static void netagent_status(void)
 {
@@ -476,7 +486,7 @@ static void netagent_status(void)
     diag_agent[0] = 0;
     if (access(bin, X_OK) != 0) { snprintf(diag_agent, sizeof diag_agent, "kein netagent"); return; }
     char cmd[300];
-    snprintf(cmd, sizeof cmd, "if command -v timeout >/dev/null 2>&1; then timeout 5 %s status; else %s status; fi 2>&1", bin, bin);
+    snprintf(cmd, sizeof cmd, "%s status 2>&1", bin); /* busybox-timeout der Firmware kennt "timeout 5" nicht */
     FILE *p = popen(cmd, "r");
     if (!p) return;
     size_t n = 0;
@@ -578,10 +588,13 @@ static void go_sleep(int disconnect)
     if (disconnect && iv.NetDisconnect) {
         iv.NetDisconnect();
         /* NetDisconnect trennt nur, der Chip bliebe an und zöge im Schlaf Strom.
-         * Nur WiFiPower(0), ohne "netagent wifi off": das stellt den WLAN-Schalter der
-         * Firmware auf aus, und deren eigene Dienste öffneten dann die Netzwerksuche. */
+         * WiFiPower(0) allein schaltet ihn auf dem PB631 erst nach ~1,5 min ab (so lange
+         * bleibt das Gerät wach); sofort aus ist er erst mit "netagent wifi off".
+         * Das stellt auch den WLAN-Schalter der Firmware auf aus: Wollen deren eigene
+         * Dienste (Cloud, Send-to-PocketBook …) dann ins Netz, öffnet sie die Netzsuche. */
         if (!radio_keep_on && iv.WiFiPower) {
             iv.WiFiPower(0);
+            netagent("wifi off");
             radio_off = 1;
         }
         if (iv.QueryNetwork) diag_net_after = iv.QueryNetwork();
