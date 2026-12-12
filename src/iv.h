@@ -75,6 +75,7 @@ typedef struct {
     void  (*ForcingSleep)(void);
     int   (*GetSleepmode)(void);   /* sofort schlafen, Hard-Timer wecken wieder */
     int   (*NetDisconnect)(void);
+    int   (*WiFiPower)(int on);          /* WLAN-Chip an/aus (NetDisconnect lässt ihn an) */
     int   (*QueryNetwork)(void);
     int   (*NetConnect)(const char *name);
     int   (*NetConnect2)(const char *name, int showHourglass);

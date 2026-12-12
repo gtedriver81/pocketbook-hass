@@ -21,6 +21,11 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <arpa/inet.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 
 /* ======================================================================
  * Konfiguration
@@ -434,6 +439,42 @@ static long long clock_ms(clockid_t id)
 static long long diag_mono, diag_boot; /* Stand bei der letzten Meldung */
 static int diag_net_ms = -1;          /* Dauer des letzten WLAN-Verbindens */
 static int diag_net_after = -1;       /* QueryNetwork() nach dem Trennen */
+static int diag_iface_after = -1;     /* WLAN-Schnittstelle nach dem Abschalten noch da? (1 = Chip an) */
+static int radio_off;                 /* Chip nach der letzten Abfrage abgeschaltet */
+static int radio_fail;                /* Verbindungsfehler nach dem Abschalten in Folge */
+static int radio_keep_on;             /* nach 2 Fehlern: Chip bis zum Neustart nicht mehr abschalten */
+
+#define WLAN_IF "eth0" /* so heißt die WLAN-Schnittstelle auf PocketBooks; verschwindet, wenn der Chip aus ist */
+
+static int iface_exists(void)
+{
+    return access("/sys/class/net/" WLAN_IF, F_OK) == 0;
+}
+
+/* IPv4-Adresse der WLAN-Schnittstelle, "" wenn keine */
+static void wlan_ip(char *out, size_t n)
+{
+    out[0] = 0;
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) return;
+    struct ifreq ifr;
+    memset(&ifr, 0, sizeof ifr);
+    snprintf(ifr.ifr_name, sizeof ifr.ifr_name, "%s", WLAN_IF);
+    if (ioctl(fd, SIOCGIFADDR, &ifr) == 0)
+        inet_ntop(AF_INET, &((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr, out, n);
+    close(fd);
+}
+
+/* netagent (Firmware) schaltet den Chip auf manchen Geräten erst damit wirklich ab */
+static void netagent(const char *args)
+{
+    const char *bin = getenv("HASSFRAME_NETAGENT");
+    if (!bin) bin = "/ebrmain/bin/netagent";
+    if (access(bin, X_OK) != 0) return;
+    char cmd[300];
+    snprintf(cmd, sizeof cmd, "%s %s >/dev/null 2>&1", bin, args);
+    if (system(cmd) == -1) { /* egal */ }
+}
 static int diag_work_ms = -1;         /* Dauer der letzten Abfrage bis zum Einschlafen */
 static long long tick_start;          /* CLOCK_MONOTONIC, ms */
 
@@ -445,15 +486,19 @@ static void report_battery(int force)
     char body[1024], path[256];
     snprintf(path, sizeof path, "/api/states/%s", cfg.battery);
     long long mono = clock_ms(CLOCK_MONOTONIC), boot = clock_ms(CLOCK_BOOTTIME);
+    char ip[INET_ADDRSTRLEN];
+    wlan_ip(ip, sizeof ip);
     int awake = -1;
     if (diag_boot && boot > diag_boot) awake = (int)((mono - diag_mono) * 100 / (boot - diag_boot));
     snprintf(body, sizeof body,
         "{\"state\":\"%d\",\"attributes\":{\"unit_of_measurement\":\"%%\",\"device_class\":\"battery\","
         "\"state_class\":\"measurement\",\"friendly_name\":\"PocketBook Akku\",\"charging\":%s,"
         "\"wach_prozent\":%d,\"wlan_verbinden_ms\":%d,\"wlan_nach_trennen\":%d,\"schlafmodus\":%d,"
-        "\"energiesparen\":%s,\"arbeit_ms\":%d}}",
+        "\"energiesparen\":%s,\"arbeit_ms\":%d,\"wlan_chip_nach_trennen\":%d,"
+        "\"wlan_chip_bleibt_an\":%s,\"ip\":\"%s\"}}",
         b, c ? "true" : "false", awake, diag_net_ms, diag_net_after,
-        iv.GetSleepmode ? iv.GetSleepmode() : -1, powersave ? "true" : "false", diag_work_ms);
+        iv.GetSleepmode ? iv.GetSleepmode() : -1, powersave ? "true" : "false", diag_work_ms,
+        diag_iface_after, radio_keep_on ? "true" : "false", ip);
     http_resp r = ha(path, body);
     int ok = r.status == 200 || r.status == 201;
     free(r.body);
@@ -488,8 +533,15 @@ static void ensure_network(void)
 {
     if (iv.QueryNetwork && (iv.QueryNetwork() & NET_CONNECTED)) return;
     long long t0 = clock_ms(CLOCK_MONOTONIC);
+    if (radio_off && iv.WiFiPower) iv.WiFiPower(1); /* Chip wieder einschalten (wie KOReader) */
     ensure_network_connect();
     diag_net_ms = (int)(clock_ms(CLOCK_MONOTONIC) - t0);
+    if (radio_off) {
+        int ok = !iv.QueryNetwork || (iv.QueryNetwork() & NET_CONNECTED);
+        radio_fail = ok ? 0 : radio_fail + 1;
+        if (radio_fail >= 2) radio_keep_on = 1; /* klappt nicht: Chip ab jetzt anlassen */
+        radio_off = 0;
+    }
 }
 
 static void ensure_network_connect(void)
@@ -506,7 +558,16 @@ static void go_sleep(int disconnect)
     if (!powersave || !last_fetch) return; /* erst nach der ersten Abfrage */
     if (disconnect && iv.NetDisconnect) {
         iv.NetDisconnect();
+        /* NetDisconnect trennt nur, der Chip bliebe an und zöge im Schlaf Strom.
+         * Ganz abschalten wie die KOReader-Patches (ohne "net off", das schaltet das
+         * Netz systemweit ab und fragt beim nächsten Verbinden nach). */
+        if (!radio_keep_on && iv.WiFiPower) {
+            iv.WiFiPower(0);
+            netagent("wifi off");
+            radio_off = 1;
+        }
         if (iv.QueryNetwork) diag_net_after = iv.QueryNetwork();
+        diag_iface_after = iface_exists();
     }
     if (tick_start) diag_work_ms = (int)(clock_ms(CLOCK_MONOTONIC) - tick_start);
     tick_start = 0;

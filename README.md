@@ -188,8 +188,7 @@ when you read. A timer wakes it up for the next update.
   | Refresh interval | Awake | Battery lasts about |
   |---|---|---|
   | 10 min | ~18 % of the time | 3–4 days |
-  | 30 min | ~6 % | ~10 days |
-  | 60 min | ~3 % | 2–3 weeks (estimate) |
+  | 30 min | ~6 % | ~5 days |
 
 - The best battery life: no clock widget and a refresh interval as long as you can accept (e.g. 60 min).
 

@@ -178,8 +178,7 @@ Ein Timer weckt ihn zur nächsten Aktualisierung.
   | Aktualisierung alle | Wach | Akku hält etwa |
   |---|---|---|
   | 10 min | ~18 % der Zeit | 3–4 Tage |
-  | 30 min | ~6 % | ~10 Tage |
-  | 60 min | ~3 % | 2–3 Wochen (geschätzt) |
+  | 30 min | ~6 % | ~5 Tage |
 
 - Am längsten hält der Akku ohne Uhr-Widget und mit einer Aktualisierung so selten wie für dich vertretbar (z. B. 60 min).
 

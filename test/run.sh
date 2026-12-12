@@ -20,6 +20,9 @@ EOF
 export HASSFRAME_INKVIEW=$PWD/$B/libinkview.so
 export HASSFRAME_CONFIG=$PWD/$B/hassframe.cfg
 export ASAN_OPTIONS=detect_leaks=1
+rm -f $B/netagent.log
+printf '#!/bin/sh\necho "$*" >> %s\n' "$PWD/$B/netagent.log" > $B/netagent && chmod +x $B/netagent
+export HASSFRAME_NETAGENT=$PWD/$B/netagent
 
 echo "== Hochformat"
 HASSFRAME_LOG=$B/portrait.log STUB_TAP=1 $B/hassframe
@@ -39,6 +42,9 @@ sed -i '/^interval = 20$/d' $B/hassframe.cfg
 mock_state '{"iv": 2, "ps": "off"}'
 HASSFRAME_LOG=$B/nosleep.log STUB_ROUNDS=2 $B/hassframe
 mock_state '{"ps": "on"}'
+
+echo "== WLAN kommt nach dem Abschalten nicht zurück"
+HASSFRAME_LOG=$B/netfail.log STUB_ROUNDS=4 STUB_NET_FAIL=1 $B/hassframe
 
 echo "== Ohne Verbindung (Layout aus dem Zwischenspeicher)"
 sed -i "s/$PORT/18999/" $B/hassframe.cfg
@@ -79,6 +85,10 @@ check "Energiesparen: WLAN bleibt bei 20 s verbunden" '! grep -q "NETDISCONNECT"
 check "Energiesparen: WLAN getrennt bei 2 min" 'grep -q "NETDISCONNECT" $B/portrait.log'
 check "Energiesparen aus: Schlafverbot wie bisher" 'grep -q "BANSLEEP" $B/nosleep.log && ! grep -q "^SLEEP" $B/nosleep.log'
 check "Uhr auf der Seite: Weckruf jede Minute (nach dem Laden des Layouts)" 'awk "/# --- tick 0/ {t=1} t && /TIMER hassframe_clock/ {n++; if (\$3 > 61000) bad=1} END {exit bad || !n}" $B/portrait.log'
+check "WLAN-Chip nach dem Trennen abgeschaltet (WiFiPower 0 + netagent wifi off)" 'grep -A1 "NETDISCONNECT" $B/portrait.log | grep -q "WIFIPOWER 0" && grep -q "^wifi off" $B/netagent.log'
+check "WLAN-Chip vor dem Verbinden wieder an" 'grep -A1 "WIFIPOWER 1" $B/portrait.log | grep -q "NETCONNECT ok"'
+check "Verbindung klappt nach dem Abschalten zweimal nicht: Chip bleibt an" 'test $(grep -c "WIFIPOWER 0" $B/netfail.log) -eq 2'
+check "IP und Chip-Status an HA gemeldet" 'grep -q "wlan_chip_nach_trennen" $B/mock.log && grep -q "\"ip\":" $B/mock.log'
 check "Diagnose (Wachanteil, WLAN, Schlafmodus) an HA gemeldet" 'grep -q "wach_prozent\":[0-9]" $B/mock.log && grep -q "arbeit_ms\":[0-9]" $B/mock.log && grep -q "schlafmodus\":1" $B/mock.log'
 check "Fehler 401 wird angezeigt" 'grep -q "Anmeldung abgelehnt" $B/badtoken.log'
 echo "Vorschauen: build/preview-*.png"
