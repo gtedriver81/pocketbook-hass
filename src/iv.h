@@ -77,6 +77,9 @@ typedef struct {
     int   (*NetDisconnect)(void);
     int   (*WiFiPower)(int on);          /* WLAN-Chip an/aus (NetDisconnect lässt ihn an) */
     int   (*QueryNetwork)(void);
+    int   (*SetFlightMode)(int on);      /* ab Firmware 6.5: WLAN+BT aus, Netzverwaltung bleibt an */
+    int   (*IsFlightModeEnabled)(void);  /* gibt bool zurück: nur das unterste Byte zählt */
+    char *(*GetSoftwareVersion)(void);
     int   (*NetConnect)(const char *name);
     int   (*NetConnect2)(const char *name, int showHourglass);
     int   (*NetConnectSilent)(const char *name);

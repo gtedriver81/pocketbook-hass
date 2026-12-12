@@ -45,6 +45,8 @@ int iv_load(void)
     OPT(SetAutoPowerOff); OPT(BanSleep); OPT(ForcingSleep); OPT(GetSleepmode); OPT(NetDisconnect); OPT(WiFiPower);
     OPT(QueryNetwork); OPT(NetConnect); OPT(NetConnect2); OPT(NetConnectSilent);
     OPT(SetOrientation); OPT(CloseFont);
+    OPT(SetFlightMode); OPT(IsFlightModeEnabled); OPT(GetSoftwareVersion);
+    if (getenv("HASSFRAME_NO_FLIGHTMODE")) iv.SetFlightMode = NULL; /* Test: ältere Firmware */
 
     return missing ? -1 : 0;
 }

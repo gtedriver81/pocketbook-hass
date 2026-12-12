@@ -443,6 +443,8 @@ static int diag_net_ms = -1;          /* Dauer des letzten WLAN-Verbindens */
 static int diag_net_after = -1;       /* QueryNetwork() nach dem Trennen */
 static int diag_iface_after = -1;     /* WLAN-Schnittstelle nach dem Abschalten noch da? (1 = Chip an) */
 static int radio_off;                 /* Chip nach der letzten Abfrage abgeschaltet */
+static int flight_used;               /* Flugmodus seit dem Start benutzt (Diagnose) */
+static int flight_on;                 /* stattdessen Flugmodus eingeschaltet (Firmware 6.5+) */
 static int radio_fail;                /* Verbindungsfehler nach dem Abschalten in Folge */
 static int radio_keep_on;             /* nach 2 Fehlern: Chip bis zum Neustart nicht mehr abschalten */
 
@@ -629,12 +631,18 @@ static void report_battery(int force)
     int b = iv.GetBatteryPower(), c = iv.IsCharging() ? 1 : 0;
     time_t now = time(NULL);
     if (!force && b == last_batt && c == last_chg && now - last_battery < cfg.battery_min * 60) return;
-    char body[1536], path[256];
+    char body[2048], path[256];
     snprintf(path, sizeof path, "/api/states/%s", cfg.battery);
     long long mono = clock_ms(CLOCK_MONOTONIC), boot = clock_ms(CLOCK_BOOTTIME);
     char ip[INET_ADDRSTRLEN];
     wlan_ip(ip, sizeof ip);
     proc_diag();
+    char fw[48] = "";
+    if (iv.GetSoftwareVersion) {
+        const char *v = iv.GetSoftwareVersion();
+        for (int i = 0, j = 0; v && v[i] && j < (int)sizeof fw - 1; i++)
+            if (v[i] != '"' && v[i] != '\\' && (unsigned char)v[i] >= 0x20) fw[j++] = v[i], fw[j] = 0;
+    }
     int awake = -1;
     if (diag_boot && boot > diag_boot) awake = (int)((mono - diag_mono) * 100 / (boot - diag_boot));
     snprintf(body, sizeof body,
@@ -642,10 +650,12 @@ static void report_battery(int force)
         "\"state_class\":\"measurement\",\"friendly_name\":\"PocketBook Akku\",\"charging\":%s,"
         "\"wach_prozent\":%d,\"wlan_verbinden_ms\":%d,\"wlan_nach_trennen\":%d,\"schlafmodus\":%d,"
         "\"energiesparen\":%s,\"arbeit_ms\":%d,\"wlan_chip_nach_trennen\":%d,"
-        "\"wlan_chip_bleibt_an\":%s,\"ip\":\"%s\",\"netagent\":\"%s\",\"cpu_top\":\"%s\",\"prozesse_gestartet\":%ld,\"cpu_prozent\":%d}}",
+        "\"wlan_chip_bleibt_an\":%s,\"ip\":\"%s\",\"netagent\":\"%s\",\"cpu_top\":\"%s\",\"prozesse_gestartet\":%ld,\"cpu_prozent\":%d,"
+        "\"flugmodus\":%s,\"firmware\":\"%s\"}}",
         b, c ? "true" : "false", awake, diag_net_ms, diag_net_after,
         iv.GetSleepmode ? iv.GetSleepmode() : -1, powersave ? "true" : "false", diag_work_ms,
-        diag_iface_after, radio_keep_on ? "true" : "false", ip, diag_agent, diag_top, diag_forks, diag_cpu);
+        diag_iface_after, radio_keep_on ? "true" : "false", ip, diag_agent, diag_top, diag_forks, diag_cpu,
+        !iv.SetFlightMode ? "\"nicht verfügbar\"" : flight_used ? "true" : "false", fw);
     http_resp r = ha(path, body);
     int ok = r.status == 200 || r.status == 201;
     free(r.body);
@@ -680,7 +690,8 @@ static void ensure_network(void)
 {
     if (iv.QueryNetwork && (iv.QueryNetwork() & NET_CONNECTED)) return;
     long long t0 = clock_ms(CLOCK_MONOTONIC);
-    if (radio_off && iv.WiFiPower) iv.WiFiPower(1); /* Chip wieder einschalten (wie KOReader) */
+    if (flight_on) { iv.SetFlightMode(0); flight_on = 0; } /* Flugmodus aus, Netzverwaltung verbindet wieder */
+    else if (radio_off && iv.WiFiPower) iv.WiFiPower(1); /* Chip wieder einschalten (wie KOReader) */
     ensure_network_connect();
     if (radio_off && iv.QueryNetwork && !(iv.QueryNetwork() & NET_CONNECTED)) {
         /* Hat die Firmware zwischendurch selbst ins Netz gewollt, reicht WiFiPower(1)
@@ -716,7 +727,14 @@ static void go_sleep(int disconnect)
          * bleibt das Gerät wach); sofort aus ist er erst mit "netagent wifi off".
          * Das stellt auch den WLAN-Schalter der Firmware auf aus: Wollen deren eigene
          * Dienste (Cloud, Send-to-PocketBook …) dann ins Netz, öffnet sie die Netzsuche. */
-        if (!radio_keep_on && iv.WiFiPower) {
+        if (!radio_keep_on && iv.SetFlightMode) {
+            /* Flugmodus (SDK: "Disable wifi and bt modules but keep their managers enabled"):
+             * Funk aus, Dienste der Firmware bekommen NET_EFLIGHTMODE statt die Netzsuche zu öffnen. */
+            iv.SetFlightMode(1);
+            flight_on = 1;
+            flight_used = 1;
+            radio_off = 1;
+        } else if (!radio_keep_on && iv.WiFiPower) {
             iv.WiFiPower(0);
             netagent("wifi off");
             radio_off = 1;
@@ -823,6 +841,8 @@ static int handler(int type, int p1, int p2)
             draw_all();
             return 1;
         }
+        /* nach einem Absturz kann der Flugmodus noch an sein */
+        if (iv.SetFlightMode && iv.IsFlightModeEnabled && (iv.IsFlightModeEnabled() & 0xff)) iv.SetFlightMode(0);
         load_layout_cache();
         draw_all();
         schedule_tick(300);
@@ -839,6 +859,8 @@ static int handler(int type, int p1, int p2)
         if (p1 == IV_KEY_BACK || p1 == IV_KEY_HOME) { iv.CloseApp(); return 1; }
         return 0;
     case EVT_EXIT:
+        /* Die Lesesoftware nicht im Flugmodus zurücklassen */
+        if (flight_on || (iv.IsFlightModeEnabled && (iv.IsFlightModeEnabled() & 0xff))) iv.SetFlightMode(0);
         return 1;
     }
     return 0;

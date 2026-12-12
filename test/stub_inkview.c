@@ -76,10 +76,14 @@ int GetSleepmode(void) { return 1; }
 static int net = 0x0f02;
 int NetDisconnect(void) { lg("NETDISCONNECT"); net = 0x0002; return 0; }
 int WiFiPower(int on) { lg("WIFIPOWER %d", on); if (!on) net = 0; return 0; }
+static int flight;
+int SetFlightMode(int on) { lg("FLIGHTMODE %d", on); flight = on; if (on) net = 0; return 0; }
+int IsFlightModeEnabled(void) { return flight; }
+char *GetSoftwareVersion(void) { return (char *)"U631.6.8.1234"; }
 int NetConnectSilent(const char *n)
 {
     (void)n;
-    int fail = getenv("STUB_NET_FAIL") != NULL;
+    int fail = getenv("STUB_NET_FAIL") != NULL || flight;
     lg("NETCONNECT %s", fail ? "fail" : "ok");
     if (!fail) net = 0x0f02;
     return fail ? -1 : 0;
