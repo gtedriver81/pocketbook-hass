@@ -444,7 +444,6 @@ static int diag_net_after = -1;       /* QueryNetwork() nach dem Trennen */
 static int diag_iface_after = -1;     /* WLAN-Schnittstelle nach dem Abschalten noch da? (1 = Chip an) */
 static int radio_off;                 /* Chip nach der letzten Abfrage abgeschaltet */
 static int flight_on;                 /* stattdessen Flugmodus eingeschaltet (Firmware 6.5+) */
-static int net_off;                   /* ohne Flugmodus: Netzwerk ganz aus (netagent net off) */
 static int radio_fail;                /* Verbindungsfehler nach dem Abschalten in Folge */
 static int radio_keep_on;             /* nach 2 Fehlern: Chip bis zum Neustart nicht mehr abschalten */
 
@@ -655,7 +654,7 @@ static void report_battery(int force)
         b, c ? "true" : "false", awake, diag_net_ms, diag_net_after,
         iv.GetSleepmode ? iv.GetSleepmode() : -1, powersave ? "true" : "false", diag_work_ms,
         diag_iface_after, radio_keep_on ? "true" : "false", ip, diag_agent, diag_top, diag_forks, diag_cpu,
-        radio_keep_on ? "nein (Fehler)" : iv.SetFlightMode ? "Flugmodus" : "Netzwerk aus", fw);
+        radio_keep_on ? "nein (Fehler)" : iv.SetFlightMode ? "Flugmodus" : "nein (Firmware ohne Flugmodus)", fw);
     http_resp r = ha(path, body);
     int ok = r.status == 200 || r.status == 201;
     free(r.body);
@@ -691,7 +690,6 @@ static void ensure_network(void)
     if (iv.QueryNetwork && (iv.QueryNetwork() & NET_CONNECTED)) return;
     long long t0 = clock_ms(CLOCK_MONOTONIC);
     if (flight_on) { iv.SetFlightMode(0); flight_on = 0; } /* Flugmodus aus, Netzverwaltung verbindet wieder */
-    else if (net_off) { netagent("net on"); net_off = 0; } /* Netzwerk wieder an, dann still verbinden */
     ensure_network_connect();
     if (radio_off && iv.QueryNetwork && !(iv.QueryNetwork() & NET_CONNECTED)) {
         /* Klappt es nicht (z. B. hat die Firmware den WLAN-Schalter ausgestellt):
@@ -729,15 +727,11 @@ static void go_sleep(int disconnect)
             iv.SetFlightMode(1);
             flight_on = 1;
             radio_off = 1;
-        } else if (!radio_keep_on) {
-            /* Firmware 5.x kennt keinen Flugmodus. "wifi off" stellt nur den WLAN-Schalter aus:
-             * Dienste der Firmware (dropbox_sync …) öffnen dann die Netzsuche (net_configurator),
-             * die bis zum nächsten Takt in einer Schleife sucht. "net off" schaltet das Netzwerk
-             * ganz ab (Funk aus); die Dienste versuchen dann gar nicht erst zu verbinden. */
-            netagent("net off");
-            net_off = 1;
-            radio_off = 1;
         }
+        /* Ohne Flugmodus (Firmware 5.x) bleibt der Funk an, nur getrennt. Ausprobiert und verworfen:
+         * "wifi off" (Dienste der Firmware öffnen die Netzsuche net_configurator, die bis zum nächsten
+         * Takt in einer Schleife sucht: 5-10 % Akku pro Mal) und "net off" (die Firmware fragt mit
+         * dem Dialog "WLAN einschalten?" und blockiert damit auch unsere Verbindung). */
         if (iv.QueryNetwork) diag_net_after = iv.QueryNetwork();
         diag_iface_after = iface_exists();
         netagent_status();
@@ -842,7 +836,7 @@ static int handler(int type, int p1, int p2)
         }
         /* nach einem Absturz kann der Flugmodus noch an sein */
         if (iv.SetFlightMode && iv.IsFlightModeEnabled && (iv.IsFlightModeEnabled() & 0xff)) iv.SetFlightMode(0);
-        if (!iv.SetFlightMode && powersave) netagent("net on"); /* falls eine abgestürzte Sitzung es aus ließ */
+        if (!iv.SetFlightMode && powersave) netagent("net on"); /* falls eine ältere Version das Netzwerk aus ließ */
         load_layout_cache();
         draw_all();
         schedule_tick(300);
@@ -861,7 +855,6 @@ static int handler(int type, int p1, int p2)
     case EVT_EXIT:
         /* Die Lesesoftware nicht im Flugmodus zurücklassen */
         if (flight_on || (iv.IsFlightModeEnabled && (iv.IsFlightModeEnabled() & 0xff))) iv.SetFlightMode(0);
-        if (net_off) netagent("net on"); /* Lesesoftware nicht ohne Netzwerk zurücklassen */
         return 1;
     }
     return 0;
