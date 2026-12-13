@@ -46,7 +46,7 @@ mock_state '{"ps": "on"}'
 echo "== WLAN kommt nach dem Abschalten nicht zurück"
 HASSFRAME_LOG=$B/netfail.log STUB_ROUNDS=4 STUB_NET_FAIL=1 $B/hassframe
 
-echo "== Ältere Firmware ohne Flugmodus: WLAN-Chip abschalten"
+echo "== Ältere Firmware ohne Flugmodus: Netzwerk aus"
 HASSFRAME_LOG=$B/oldfw.log STUB_ROUNDS=2 HASSFRAME_NO_FLIGHTMODE=1 $B/hassframe
 
 echo "== Ohne Verbindung (Layout aus dem Zwischenspeicher)"
@@ -91,11 +91,11 @@ check "Uhr auf der Seite: Weckruf jede Minute (nach dem Laden des Layouts)" 'awk
 check "Nach dem Trennen Flugmodus an, WLAN-Chip nicht extra abgeschaltet" 'grep -A1 "NETDISCONNECT" $B/portrait.log | grep -q "FLIGHTMODE 1" && ! grep -q "WIFIPOWER 0" $B/portrait.log && grep -q "^status" $B/netagent.log'
 check "Vor dem Verbinden Flugmodus aus" 'grep -A1 "FLIGHTMODE 0" $B/portrait.log | grep -q "NETCONNECT ok"'
 check "Beim Beenden Flugmodus aus (Lesesoftware nicht im Flugmodus lassen)" 'test "$(grep FLIGHTMODE $B/portrait.log | tail -1)" = "FLIGHTMODE 0"'
-check "Ohne Flugmodus (alte Firmware): WiFiPower 0 + netagent wifi off" 'grep -A1 "NETDISCONNECT" $B/oldfw.log | grep -q "WIFIPOWER 0" && grep -q "^wifi off" $B/netagent.log && ! grep -q "FLIGHTMODE" $B/oldfw.log'
-check "Flugmodus und Firmware an HA gemeldet" 'grep -q "flugmodus.:true" $B/mock.log && grep -q "firmware.:.U631.6.8.1234" $B/mock.log'
+check "Ohne Flugmodus (Firmware 5.x): Netzwerk aus (net off), nicht nur WLAN-Schalter" 'grep -q "^net off" $B/netagent.log && ! grep -q "WIFIPOWER 0" $B/oldfw.log && ! grep -q "^wifi off" $B/netagent.log && ! grep -q "FLIGHTMODE" $B/oldfw.log'
+check "Flugmodus und Firmware an HA gemeldet" 'grep -q "funk_aus.:.Flugmodus" $B/mock.log && grep -q "funk_aus.:.Netzwerk aus" $B/mock.log && grep -q "firmware.:.U631.6.8.1234" $B/mock.log'
 check "Prozess-Diagnose an HA gemeldet" 'grep -q "cpu_top.:.[a-z]" $B/mock.log && grep -q "prozesse_gestartet.:[0-9]" $B/mock.log && grep -q "cpu_prozent.:[0-9]" $B/mock.log'
 check "netagent-Status an HA gemeldet" 'grep -q "netagent.:.nagtpid=123; wifiready=0" $B/mock.log'
-check "Alte Firmware: WLAN-Chip vor dem Verbinden wieder an" 'grep -A1 "WIFIPOWER 1" $B/oldfw.log | grep -q "NETCONNECT ok"'
+check "Firmware 5.x: Netzwerk vor dem Verbinden und beim Beenden wieder an" 'test $(grep -c "^net on" $B/netagent.log) -ge 3 && grep -q "NETCONNECT ok" $B/oldfw.log'
 check "Verbindung scheitert: Firmware-WLAN-Schalter wieder an (netagent wifi on)" 'grep -q "^wifi on" $B/netagent.log'
 check "Verbindung klappt nach dem Abschalten zweimal nicht: Funk bleibt an" 'test $(grep -c "FLIGHTMODE 1" $B/netfail.log) -eq 2'
 check "IP und Chip-Status an HA gemeldet" 'grep -q "wlan_chip_nach_trennen" $B/mock.log && grep -q "\"ip\":" $B/mock.log'
