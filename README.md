@@ -177,8 +177,13 @@ when you read. A timer wakes it up for the next update.
 
 - There is one rhythm: the **refresh interval**. Light, brightness, orientation and power saving are checked at
   each update, not in between. A change in HA therefore shows up at the next update at the latest.
-- Wi-Fi is switched off between updates when they are at least 60 s apart. Reconnecting takes a few seconds,
-  so with shorter intervals Wi-Fi stays on.
+- Wi-Fi is disconnected between updates when they are at least 60 s apart. Reconnecting takes a few seconds,
+  so with shorter intervals Wi-Fi stays connected.
+- **Firmware 6.5 and newer**: the app also switches on flight mode between updates, so the Wi-Fi chip is off.
+- **Firmware 5.x** has no flight mode for apps. The Wi-Fi chip stays on (disconnected), because both other ways to
+  switch it off make the reader's firmware get in the way: with Wi-Fi switched off, its background services keep
+  opening the network picker (5–10 % battery each time); with networking switched off, it shows a
+  "Turn on Wi-Fi?" dialog that also blocks the app. The battery figures below were measured this way.
 - A **clock** widget on the page wakes the reader every minute. Without a clock it only wakes for the updates
   and at midnight (date).
 - After each wake-up the reader's firmware stays awake for about 1½ minutes before it goes back to sleep. So what
@@ -188,7 +193,7 @@ when you read. A timer wakes it up for the next update.
   | Refresh interval | Awake | Battery lasts about |
   |---|---|---|
   | 10 min | ~18 % of the time | 3–4 days |
-  | 30 min | ~6 % | ~5 days |
+  | 30 min | ~6 % | 4–5 days (0.9 %/h) |
 
 - The best battery life: no clock widget and a refresh interval as long as you can accept (e.g. 60 min).
 

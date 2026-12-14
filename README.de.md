@@ -169,7 +169,12 @@ Ein Timer weckt ihn zur nächsten Aktualisierung.
 - Es gibt nur einen Takt: die **Aktualisierung**. Licht, Helligkeit, Ausrichtung und Energiesparen werden bei jeder
   Aktualisierung geprüft, nicht dazwischen. Eine Änderung in HA erscheint also spätestens bei der nächsten Aktualisierung.
 - Das WLAN wird zwischen den Aktualisierungen getrennt, wenn sie mindestens 60 s auseinanderliegen. Das Wiederverbinden
-  dauert einige Sekunden, bei kürzeren Abständen bleibt das WLAN deshalb an.
+  dauert einige Sekunden, bei kürzeren Abständen bleibt das WLAN deshalb verbunden.
+- **Firmware 6.5 und neuer**: Die App schaltet zwischen den Aktualisierungen zusätzlich den Flugmodus ein, der WLAN-Chip ist dann aus.
+- **Firmware 5.x** bietet Apps keinen Flugmodus. Der WLAN-Chip bleibt an (nur getrennt), denn beide anderen Wege, ihn
+  abzuschalten, rufen die Lesesoftware auf den Plan: Bei ausgeschaltetem WLAN öffnen ihre Hintergrunddienste immer wieder
+  die Netzwerksuche (5–10 % Akku pro Mal), bei ausgeschaltetem Netzwerk fragt sie „WLAN einschalten?" und blockiert damit
+  auch die App. Die Akkuwerte unten sind so gemessen.
 - Ein **Uhr**-Widget auf der Seite weckt den Reader jede Minute. Ohne Uhr wacht er nur zu den Aktualisierungen und um Mitternacht (Datum) auf.
 - Nach jedem Aufwachen bleibt die Firmware des Readers noch etwa 1½ Minuten wach, bevor sie wieder schläft. Den Akku
   kostet also die Zahl der Weckvorgänge, und die bestimmt die **Aktualisierung**. Gemessen auf einem PocketBook Touch HD (PB631)
@@ -178,7 +183,7 @@ Ein Timer weckt ihn zur nächsten Aktualisierung.
   | Aktualisierung alle | Wach | Akku hält etwa |
   |---|---|---|
   | 10 min | ~18 % der Zeit | 3–4 Tage |
-  | 30 min | ~6 % | ~5 Tage |
+  | 30 min | ~6 % | 4–5 Tage (0,9 %/h) |
 
 - Am längsten hält der Akku ohne Uhr-Widget und mit einer Aktualisierung so selten wie für dich vertretbar (z. B. 60 min).
 
