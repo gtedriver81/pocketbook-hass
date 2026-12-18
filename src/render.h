@@ -12,8 +12,9 @@
  *   "portrait":  { "cols": 6, "rows": 8, "widgets": [ ... ] },
  *   "landscape": { "cols": 8, "rows": 6, "widgets": [ ... ] }
  * }
- * Widget: { "id": "w1", "type": "clock|date|weather|forecast|entity|list|text",
+ * Widget: { "id": "w1", "type": "clock|date|weather|forecast|entity|list|text|qr",
  *           "x": 0, "y": 0, "w": 6, "h": 2, ...Optionen je Typ }
+ * qr: WLAN-QR-Code { ssid, password, security: WPA|WEP|nopass, hidden, caption, show_info }
  */
 #ifndef RENDER_H
 #define RENDER_H

@@ -4,6 +4,7 @@
  */
 #include "render.h"
 #include "iv.h"
+#include "qrcodegen.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -346,6 +347,27 @@ static void w_date(const hf_scene *s, const jv *w, hf_rect r)
         snprintf(d, sizeof d, "%s, %d. %s %d", WD_LONG[s->now.tm_wday % 7], s->now.tm_mday,
                  MONTHS[s->now.tm_mon % 12], s->now.tm_year + 1900);
     int size = fit_size(d, imin(r.h * 60 / 100, sc(90)), 0, r.w);
+    if (strcmp(fmt, "short") && strcmp(fmt, "weekday")) {
+        /* hohe/schmale Kachel: Wochentag, groß der Tag, Monat in drei Zeilen,
+         * wenn die Schrift dadurch deutlich größer wird als in einer Zeile */
+        char wd[32], day[8], my[48];
+        snprintf(wd, sizeof wd, "%s", WD_LONG[s->now.tm_wday % 7]);
+        snprintf(day, sizeof day, "%d.", s->now.tm_mday);
+        snprintf(my, sizeof my, "%s", MONTHS[s->now.tm_mon % 12]);
+        int pad = sc(10), iw = r.w - 2 * pad;
+        int h1 = r.h * 24 / 100, h2 = r.h * 46 / 100, h3 = r.h - h1 - h2;
+        int s1 = fit_size(wd, h1 * 80 / 100, 0, iw), s3 = fit_size(my, h3 * 80 / 100, 0, iw);
+        int small = imin(s1, s3);
+        s1 = s3 = small;  /* Wochentag und Monat gleich groß */
+        if (small > size * 13 / 10) {
+            int s2 = fit_size(day, h2 * 92 / 100, 1, iw);
+            int tx = r.x + pad;
+            text(tx, r.y, iw, h1, wd, s1, 0, DGRAY, align | VALIGN_BOTTOM);
+            text(tx, r.y + h1, iw, h2, day, s2, 1, BLACK, align | VALIGN_MIDDLE);
+            text(tx, r.y + h1 + h2, iw, h3, my, s3, 0, BLACK, align | VALIGN_TOP);
+            return;
+        }
+    }
     text(r.x, r.y, r.w, r.h, d, size, 0, BLACK, align | VALIGN_MIDDLE);
 }
 
@@ -540,6 +562,82 @@ static void w_text(const hf_scene *s, const jv *w, hf_rect r)
     text(r.x, r.y, r.w, r.h, t, size, bold, color, align | VALIGN_MIDDLE | DOTS);
 }
 
+/* WLAN-Text für den QR-Code: \ ; , : " werden mit \ maskiert */
+static void wifi_esc(char *out, size_t n, const char *in)
+{
+    size_t o = 0;
+    for (; *in && o + 2 < n; in++) {
+        if (strchr("\\;,:\"", *in)) out[o++] = '\\';
+        out[o++] = *in;
+    }
+    out[o] = 0;
+}
+
+static void w_qr(const hf_scene *s, const jv *w, hf_rect r)
+{
+    const char *ssid = opt_str(w, "ssid", "");
+    const char *pw = opt_str(w, "password", "");
+    const char *sec = opt_str(w, "security", "WPA");
+    const char *cap = opt_str(w, "caption", "");
+    int info = opt_bool(w, "show_info", 1), open = !strcmp(sec, "nopass");
+    if (!ssid[0]) {
+        text(r.x, r.y, r.w, r.h, "WLAN-Name fehlt", fit_size("WLAN-Name fehlt", sc(36), 0, r.w), 0, DGRAY,
+             ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
+        return;
+    }
+    char es[200], ep[200], payload[480];
+    wifi_esc(es, sizeof es, ssid);
+    wifi_esc(ep, sizeof ep, pw);
+    if (open) snprintf(payload, sizeof payload, "WIFI:T:nopass;S:%s;%s;", es, opt_bool(w, "hidden", 0) ? "H:true;" : "");
+    else snprintf(payload, sizeof payload, "WIFI:T:%s;S:%s;P:%s;%s;", sec, es, ep, opt_bool(w, "hidden", 0) ? "H:true;" : "");
+
+    static uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(15)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(15)];
+    if (!qrcodegen_encodeText(payload, tmp, qr, qrcodegen_Ecc_MEDIUM, 1, 15, qrcodegen_Mask_AUTO, 1)) {
+        text(r.x, r.y, r.w, r.h, "Text zu lang", sc(30), 0, DGRAY, ALIGN_CENTER | VALIGN_MIDDLE);
+        return;
+    }
+    int n = qrcodegen_getSize(qr), quiet = 2;
+
+    /* Beschriftung: Titel, darunter Netz und Passwort */
+    char lines[600] = "";
+    int nl = 0;
+    if (cap[0]) { snprintf(lines, sizeof lines, "%s", cap); nl++; }
+    if (info) {
+        size_t l = strlen(lines);
+        snprintf(lines + l, sizeof lines - l, "%sNetz: %s", nl ? "\n" : "", ssid); nl++;
+        if (!open && pw[0]) { l = strlen(lines); snprintf(lines + l, sizeof lines - l, "\nPasswort: %s", pw); nl++; }
+    }
+    int side_by_side = nl && r.w >= r.h * 3 / 2;
+    int fs = imax(sc(20), imin(sc(36), (side_by_side ? r.h / 6 : r.h / 14)));
+    int th = nl ? nl * fs * 13 / 10 + sc(6) : 0;
+    int qs = side_by_side ? imin(r.h, r.w * 55 / 100) : imin(r.w, r.h - th);
+    int m = qs / (n + 2 * quiet);
+    if (m < 2) {   /* zu klein zum Scannen: lieber Hinweis als unlesbarer Code */
+        text(r.x, r.y, r.w, r.h, "Kachel zu klein", fit_size("Kachel zu klein", sc(30), 0, r.w), 0, DGRAY,
+             ALIGN_CENTER | VALIGN_MIDDLE | DOTS);
+        return;
+    }
+    int box = m * (n + 2 * quiet);
+    int bx, by;
+    if (side_by_side) { bx = r.x; by = r.y + (r.h - box) / 2; }
+    else { bx = r.x + (r.w - box) / 2; by = r.y + (r.h - th - box) / 2; }
+    int ox = bx + m * quiet, oy = by + m * quiet;
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n;) {     /* zusammenhängende schwarze Module als ein Rechteck */
+            if (!qrcodegen_getModule(qr, x, y)) { x++; continue; }
+            int x0 = x;
+            while (x < n && qrcodegen_getModule(qr, x, y)) x++;
+            iv.FillArea(ox + x0 * m, oy + y * m, (x - x0) * m, m, BLACK);
+        }
+    if (!nl) return;
+    if (side_by_side) {
+        int tx = bx + box + sc(10);
+        text(tx, r.y, r.x + r.w - tx, r.h, lines, fs, 0, BLACK, ALIGN_LEFT | VALIGN_MIDDLE | DOTS);
+    } else {
+        text(r.x, by + box, r.w, th, lines, fs, 0, BLACK, ALIGN_CENTER | VALIGN_TOP | DOTS);
+    }
+}
+
 static void draw_widget(const hf_scene *s, const jv *w)
 {
     const char *type = opt_str(w, "type", "");
@@ -555,6 +653,7 @@ static void draw_widget(const hf_scene *s, const jv *w)
     else if (!strcmp(type, "entity")) w_entity(s, w, r);
     else if (!strcmp(type, "list")) w_list(s, w, r);
     else if (!strcmp(type, "text")) w_text(s, w, fr ? inset(r, sc(10)) : r);
+    else if (!strcmp(type, "qr")) w_qr(s, w, fr ? inset(r, sc(8)) : r);
 }
 
 static void draw_footer(const hf_scene *s)

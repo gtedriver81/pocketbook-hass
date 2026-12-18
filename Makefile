@@ -8,12 +8,12 @@
 ZIG     ?= $(or $(shell command -v zig),$(wildcard $(HOME)/.local/opt/zig-x86_64-linux-0.17.1/zig),zig)
 TARGET  ?= arm-linux-gnueabi.2.17
 ARMFLAGS = -mcpu=cortex_a9 -Os -std=gnu11 -Wall -Wextra -Wno-unused-parameter
-SRC      = src/main.c src/iv.c src/http.c src/json.c src/render.c src/ws.c
+SRC      = src/main.c src/iv.c src/http.c src/json.c src/render.c src/qrcodegen.c src/ws.c
 
 all: build/hassframe.app wasm
 
 # ---------- Vorschau-Renderer für den Designer (WebAssembly) ----------
-WASM_SRC = src/wasm.c src/render.c src/json.c
+WASM_SRC = src/wasm.c src/render.c src/qrcodegen.c src/json.c
 wasm: build/hassframe-designer.js
 
 build/hassframe.wasm: $(WASM_SRC) src/*.h

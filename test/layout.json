@@ -21,14 +21,15 @@
       {"id": "q_uhr", "type": "clock", "x": 0, "y": 0, "w": 5, "h": 2, "date": true},
       {"id": "q_wetter", "type": "weather", "x": 0, "y": 2, "w": 5, "h": 2, "entity": "weather.home"},
       {"id": "q_vorhersage", "type": "forecast", "x": 0, "y": 4, "w": 5, "h": 2, "entity": "weather.home", "days": 5},
-      {"id": "q_werte", "type": "list", "x": 5, "y": 0, "w": 5, "h": 6, "title": "Temperaturen",
+      {"id": "q_werte", "type": "list", "x": 5, "y": 0, "w": 5, "h": 4, "title": "Temperaturen",
        "entities": [
          {"entity": "sensor.outdoor_temperature", "name": "Außen"},
          {"entity": "sensor.bedroom_temperature", "name": "Schlafzimmer"},
          {"entity": "sensor.bedroom_humidity", "name": "Luftfeuchte"},
          {"entity": "sensor.hallway_temperature", "name": "Flur"},
          {"entity": "sensor.entrance_temperature", "name": "Eingang"}
-       ]}
+       ]},
+      {"id": "q_gast", "type": "qr", "x": 5, "y": 4, "w": 5, "h": 2, "ssid": "Gast;Netz", "password": "sommer:2026", "caption": "Gäste-WLAN"}
     ]
   }
 }

@@ -82,6 +82,8 @@
     el._sel = "schlafzimmer"; el._changed(false);
   } else if (step === "add") {
     el._addAt = { x: 4, y: 8 }; el._renderSide(); el._renderOverlay();
+  } else if (step === "qr") {
+    el._sel = "q_gast"; el._changed(false);
   } else if (step === "save") {
     el._layout.portrait.widgets[0].date = false; el._changed(true);
     await el._save();

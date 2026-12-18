@@ -22,6 +22,7 @@ const TYPES = {
   entity: { name: "Wert", icon: "mdi:numeric", size: [2, 2] },
   list: { name: "Werteliste", icon: "mdi:format-list-bulleted", size: [3, 4] },
   text: { name: "Text", icon: "mdi:format-text", size: [3, 1] },
+  qr: { name: "WLAN-QR-Code", icon: "mdi:qrcode", size: [3, 3] },
 };
 const PAGES = {
   portrait: { name: "Hochformat", W: 1072, H: 1448, cols: 6, rows: 10 },
@@ -499,6 +500,7 @@ class HassframeDesigner extends HTMLElement {
     const weather = Object.keys(this._hass.states).find((e) => e.startsWith("weather."));
     if ((type === "weather" || type === "forecast") && weather) wd.entity = weather;
     if (type === "text") wd.text = "Text";
+    if (type === "qr") { wd.caption = "Gäste-WLAN"; wd.security = "WPA"; }
     if (type === "list") wd.entities = [];
     fitWidget(wd, p);
     p.widgets.push(wd);
@@ -701,6 +703,16 @@ class HassframeDesigner extends HTMLElement {
           f.select("align", "Ausrichtung", [["left", "links"], ["center", "zentriert"], ["right", "rechts"]], "center") +
           f.select("color", "Farbe", [["black", "schwarz"], ["gray", "grau"]], "black") +
           f.check("bold", "fett", false);
+        break;
+      case "qr":
+        body = f.text("ssid", "WLAN-Name (SSID)", "z. B. Gäste-WLAN") +
+          f.text("password", "Passwort", "") +
+          f.select("security", "Verschlüsselung", [["WPA", "WPA/WPA2/WPA3"], ["WEP", "WEP"], ["nopass", "offen (ohne Passwort)"]], "WPA") +
+          f.check("hidden", "verstecktes Netz", false) +
+          f.text("caption", "Überschrift", "keine") +
+          f.check("show_info", "Netz und Passwort als Text darunter", true) +
+          `<p class="hint">Gäste scannen den Code mit der Handykamera und sind verbunden. Das Passwort steht in der
+            Dashboard-Konfiguration und ist für alle HA-Benutzer lesbar – am besten nur fürs Gäste-WLAN verwenden.</p>`;
         break;
     }
     return `<div class="edhead"><ha-icon icon="${t.icon}"></ha-icon><h3>${t.name}</h3>
