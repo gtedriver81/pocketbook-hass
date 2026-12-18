@@ -3,3 +3,4 @@ hassframe.cfg
 hassframe.layout.json
 *.log
 __pycache__/
+tools/*.tar

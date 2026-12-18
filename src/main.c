@@ -28,6 +28,7 @@
 #include <netinet/in.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 
 /* ======================================================================
  * Konfiguration
@@ -446,6 +447,53 @@ static int radio_off;                 /* Chip nach der letzten Abfrage abgeschal
 static int flight_on;                 /* stattdessen Flugmodus eingeschaltet (Firmware 6.5+) */
 static int radio_fail;                /* Verbindungsfehler nach dem Abschalten in Folge */
 static int radio_keep_on;             /* nach 2 Fehlern: Chip bis zum Neustart nicht mehr abschalten */
+static int wifi_off;                  /* Firmware 5.x mit SD-Mod: WLAN nach der Abfrage ganz aus (netagent wifi off) */
+
+/* SD-Mod für Firmware 5.x (tools/pb5-mod.sh): Die Sync-Dienste der Firmware sind stillgelegt und die
+ * Netzsuche net_configurator startet nicht, solange MOD_FLAG existiert und hassframe.app läuft. Nur dann
+ * kann die App das WLAN zwischen den Abrufen ganz ausschalten, ohne dass die Netzsuche in einer Schleife
+ * läuft. Die Skripte der Mod schreiben je Aufruf eine Zeile nach /tmp/hassframe_*.log. */
+#define MOD_MARK "/ebrmain/hassframe/mod"
+#define MOD_FLAG "/tmp/hassframe_funk_aus"
+static int mod_present(void)
+{
+    static int m = -1;
+    if (m < 0) {
+        const char *e = getenv("HASSFRAME_MOD");
+        m = access(e ? e : MOD_MARK, F_OK) == 0;
+    }
+    return m;
+}
+static const char *mod_flag_path(void)
+{
+    const char *e = getenv("HASSFRAME_MOD_FLAG");
+    return e ? e : MOD_FLAG;
+}
+static void mod_flag(int on)
+{
+    if (!on) { unlink(mod_flag_path()); return; }
+    FILE *f = fopen(mod_flag_path(), "w");
+    if (f) fclose(f);
+}
+/* Zeilen einer Protokolldatei der Mod, -1 wenn es sie nicht gibt */
+static int count_lines(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    int n = 0, c;
+    while ((c = fgetc(f)) != EOF) if (c == '\n') n++;
+    fclose(f);
+    return n;
+}
+static const char *mod_log(const char *name)
+{
+    static char buf[2][256];
+    static int i;
+    const char *d = getenv("HASSFRAME_MOD_LOGDIR");
+    i ^= 1;
+    snprintf(buf[i], sizeof buf[i], "%s/hassframe_%s.log", d ? d : "/tmp", name);
+    return buf[i];
+}
 
 #define WLAN_IF "eth0" /* so heißt die WLAN-Schnittstelle auf PocketBooks; verschwindet, wenn der Chip aus ist */
 
@@ -625,12 +673,152 @@ static void proc_diag(void)
     forks_prev = forks; cpu_busy_prev = busy; cpu_total_prev = total;
 }
 
+/* ---------- Vor dem Trennen: laufen noch Übertragungen der Firmware? ----------
+ * Nach dem Verbinden starten Dienste der Firmware eigene Abrufe. Trennt die App mitten
+ * hinein, meldet netagent NET_EBROKEN (-26) und die Firmware versucht es danach minutenlang
+ * erneut (gemessen: 6-20 % statt 0-1 % wach im folgenden Intervall). Darum vor dem Trennen
+ * warten, bis keine fremde TCP-Verbindung mehr offen ist (Loopback zählt nicht). */
+static int tick_pids[PMAX], ntick_pids = -1;
+static int diag_wait_ms = -1, diag_seen = -1;
+static char diag_open_before[160] = "", diag_open_after[160] = "", diag_new_procs[240] = "", diag_procs_after[240] = "";
+
+static const char *procnet_dir(void)
+{
+    const char *d = getenv("HASSFRAME_PROCNET");
+    return d ? d : "/proc/net";
+}
+
+/* Offene (aufgebaute oder im Aufbau befindliche) TCP-Verbindungen nach außen, als
+ * "IP:Port" mit ", " getrennt in out. Rückgabe: Anzahl. */
+static int open_conns(char *out, size_t n)
+{
+    static const char *files[] = { "tcp", "tcp6" };
+    int count = 0;
+    if (n) out[0] = 0;
+    for (int fi = 0; fi < 2; fi++) {
+        char path[256], line[512];
+        snprintf(path, sizeof path, "%s/%s", procnet_dir(), files[fi]);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        if (!fgets(line, sizeof line, f)) { fclose(f); continue; } /* Kopfzeile */
+        while (fgets(line, sizeof line, f)) {
+            char loc[64], rem[64];
+            unsigned st;
+            if (sscanf(line, " %*d: %63s %63s %x", loc, rem, &st) != 3) continue;
+            if (st != 0x01 && st != 0x02 && st != 0x03) continue; /* ESTABLISHED, SYN_SENT, SYN_RECV */
+            char *colon = strchr(rem, ':');
+            if (!colon) continue;
+            *colon = 0;
+            unsigned port = (unsigned)strtoul(colon + 1, NULL, 16);
+            char ip[INET6_ADDRSTRLEN] = "?";
+            size_t hl = strlen(rem);
+            const char *v4 = hl == 8 ? rem : NULL;
+            if (hl == 32) {
+                if (!strcmp(rem, "00000000000000000000000001000000")) continue; /* ::1 */
+                if (!strncmp(rem, "0000000000000000FFFF0000", 24)) v4 = rem + 24; /* ::ffff:a.b.c.d */
+            }
+            if (v4) {
+                struct in_addr a;
+                a.s_addr = (in_addr_t)strtoul(v4, NULL, 16); /* /proc schreibt das Wort in Speicherreihenfolge */
+                if ((ntohl(a.s_addr) >> 24) == 127) continue;
+                inet_ntop(AF_INET, &a, ip, sizeof ip);
+            } else if (hl == 32) {
+                snprintf(ip, sizeof ip, "v6");
+            }
+            count++;
+            size_t l = strlen(out);
+            if (l + 30 < n) snprintf(out + l, n - l, "%s%s:%u", l ? ", " : "", ip, port);
+        }
+        fclose(f);
+    }
+    return count;
+}
+
+static int list_pids(int *pids, int max)
+{
+    int n = 0;
+    DIR *d = opendir("/proc");
+    if (!d) return 0;
+    struct dirent *e;
+    while ((e = readdir(d)) && n < max) {
+        int pid = atoi(e->d_name);
+        if (pid > 0) pids[n++] = pid;
+    }
+    closedir(d);
+    return n;
+}
+
+static void snapshot_pids(void) { ntick_pids = list_pids(tick_pids, PMAX); }
+
+/* Namen der Prozesse, die seit Beginn des Takts gestartet wurden und noch laufen.
+ * Rückgabe: wie viele davon nicht root gehören. Das sind die Sync-Dienste der Firmware
+ * (download_device, pbcloud_sync, dropbox_sync …, gemessen uid 101/102), die nach jedem
+ * Verbinden starten; Kernel-Threads des WLAN-Treibers und pocketbook laufen als root. */
+static int new_procs(char *out, size_t n)
+{
+    int busy = 0;
+    static int pids[PMAX];
+    if (n) out[0] = 0;
+    if (ntick_pids < 0) return 0;
+    int np = list_pids(pids, PMAX), self = getpid();
+    for (int i = 0; i < np; i++) {
+        int known = pids[i] == self;
+        for (int j = 0; j < ntick_pids && !known; j++) known = tick_pids[j] == pids[i];
+        pstat p;
+        if (known || !read_pstat(pids[i], &p)) continue;
+        /* Benutzer dazu: nur Prozesse mit unserer uid dürfte die App beenden */
+        char path[32], item[40];
+        struct stat sb;
+        snprintf(path, sizeof path, "/proc/%d", pids[i]);
+        int uid = stat(path, &sb) == 0 ? (int)sb.st_uid : -1;
+        /* obreeysocial.app läuft nach jedem Verbinden über 30 s weiter; ihn abzuschneiden
+         * löst gemessen keine Wach-Phase aus, also nicht auf ihn warten. */
+        if (uid > 0 && strncmp(p.comm, "obreeysocial", 12)) busy++;
+        snprintf(item, sizeof item, "%s(%d)", p.comm, uid);
+        if (strstr(out, item)) continue; /* jeden Namen nur einmal */
+        size_t l = strlen(out);
+        if (l + strlen(item) + 3 < n) snprintf(out + l, n - l, "%s%s", l ? ", " : "", item);
+    }
+    return busy;
+}
+
+/* Warten, bis die Sync-Dienste der Firmware fertig sind und keine Verbindung mehr offen ist.
+ * Trennt die App vorher, laufen sie ins Leere und die Firmware bleibt danach minutenlang wach. */
+static void wait_firmware_transfers(void)
+{
+    const char *e = getenv("HASSFRAME_WAIT_MS");
+    int max = e ? atoi(e) : 30000;
+    long long t0 = clock_ms(CLOCK_MONOTONIC);
+    int procs = new_procs(diag_new_procs, sizeof diag_new_procs);
+    int open = open_conns(diag_open_before, sizeof diag_open_before);
+    diag_procs_after[0] = 0;
+    /* Manchmal startet die Firmware ihre Dienste erst Sekunden nach dem Verbinden. Trennt die App
+     * vorher, laufen sie ins Leere (gemessen: 5-6 % statt 0 % wach im folgenden Intervall).
+     * Darum auch warten, bis sie überhaupt erschienen sind, aber höchstens appear_max. */
+    const char *ea = getenv("HASSFRAME_APPEAR_MS");
+    int appear_max = ea ? atoi(ea) : 10000, seen = procs > 0;
+    /* Mit SD-Mod laufen keine Sync-Dienste; nur kurz auf offene Verbindungen warten */
+    if (mod_present()) { appear_max = 0; procs = 0; seen = 0; }
+    for (;;) {
+        long long el = clock_ms(CLOCK_MONOTONIC) - t0;
+        if (el >= max || (!open && !procs && (seen || el >= appear_max))) break;
+        usleep(250 * 1000);
+        open = open_conns(diag_open_after, sizeof diag_open_after);
+        procs = mod_present() ? 0 : new_procs(diag_procs_after, sizeof diag_procs_after);
+        if (procs) seen = 1;
+    }
+    diag_seen = seen;
+    if (!open) diag_open_after[0] = 0;
+    if (!procs) diag_procs_after[0] = 0;
+    diag_wait_ms = (int)(clock_ms(CLOCK_MONOTONIC) - t0);
+}
+
 static void report_battery(int force)
 {
     int b = iv.GetBatteryPower(), c = iv.IsCharging() ? 1 : 0;
     time_t now = time(NULL);
     if (!force && b == last_batt && c == last_chg && now - last_battery < cfg.battery_min * 60) return;
-    char body[2048], path[256];
+    char body[4096], path[256];
     snprintf(path, sizeof path, "/api/states/%s", cfg.battery);
     long long mono = clock_ms(CLOCK_MONOTONIC), boot = clock_ms(CLOCK_BOOTTIME);
     char ip[INET_ADDRSTRLEN];
@@ -649,12 +837,16 @@ static void report_battery(int force)
         "\"state_class\":\"measurement\",\"friendly_name\":\"PocketBook Akku\",\"charging\":%s,"
         "\"wach_prozent\":%d,\"wlan_verbinden_ms\":%d,\"wlan_nach_trennen\":%d,\"schlafmodus\":%d,"
         "\"energiesparen\":%s,\"arbeit_ms\":%d,\"wlan_chip_nach_trennen\":%d,"
-        "\"wlan_chip_bleibt_an\":%s,\"ip\":\"%s\",\"netagent\":\"%s\",\"cpu_top\":\"%s\",\"prozesse_gestartet\":%ld,\"cpu_prozent\":%d,"
+        "\"app_uid\":%d,\"wlan_chip_bleibt_an\":%s,\"ip\":\"%s\",\"netagent\":\"%s\",\"cpu_top\":\"%s\",\"prozesse_gestartet\":%ld,\"cpu_prozent\":%d,"
+        "\"warten_ms\":%d,\"dienste_gesehen\":%d,\"offen_beim_trennen\":\"%s\",\"offen_nach_warten\":\"%s\",\"neue_prozesse\":\"%s\",\"prozesse_nach_warten\":\"%s\","
+        "\"sd_mod\":%d,\"netzsuche_blockiert\":%d,\"dienste_blockiert\":%d,"
         "\"funk_aus\":\"%s\",\"firmware\":\"%s\"}}",
         b, c ? "true" : "false", awake, diag_net_ms, diag_net_after,
         iv.GetSleepmode ? iv.GetSleepmode() : -1, powersave ? "true" : "false", diag_work_ms,
-        diag_iface_after, radio_keep_on ? "true" : "false", ip, diag_agent, diag_top, diag_forks, diag_cpu,
-        radio_keep_on ? "nein (Fehler)" : iv.SetFlightMode ? "Flugmodus" : "nein (Firmware ohne Flugmodus)", fw);
+        diag_iface_after, (int)getuid(), radio_keep_on ? "true" : "false", ip, diag_agent, diag_top, diag_forks, diag_cpu,
+        diag_wait_ms, diag_seen, diag_open_before, diag_open_after, diag_new_procs, diag_procs_after,
+        mod_present(), count_lines(mod_log("netzsuche")), count_lines(mod_log("dienste")),
+        radio_keep_on ? "nein (Fehler)" : iv.SetFlightMode ? "Flugmodus" : mod_present() ? "WLAN aus (SD-Mod)" : "nein (Firmware ohne Flugmodus)", fw);
     http_resp r = ha(path, body);
     int ok = r.status == 200 || r.status == 201;
     free(r.body);
@@ -690,6 +882,7 @@ static void ensure_network(void)
     if (iv.QueryNetwork && (iv.QueryNetwork() & NET_CONNECTED)) return;
     long long t0 = clock_ms(CLOCK_MONOTONIC);
     if (flight_on) { iv.SetFlightMode(0); flight_on = 0; } /* Flugmodus aus, Netzverwaltung verbindet wieder */
+    if (wifi_off) { netagent("wifi on"); wifi_off = 0; }   /* SD-Mod: WLAN-Schalter wieder an */
     ensure_network_connect();
     if (radio_off && iv.QueryNetwork && !(iv.QueryNetwork() & NET_CONNECTED)) {
         /* Klappt es nicht (z. B. hat die Firmware den WLAN-Schalter ausgestellt):
@@ -701,7 +894,7 @@ static void ensure_network(void)
     if (radio_off) {
         int ok = !iv.QueryNetwork || (iv.QueryNetwork() & NET_CONNECTED);
         radio_fail = ok ? 0 : radio_fail + 1;
-        if (radio_fail >= 2) radio_keep_on = 1; /* klappt nicht: Chip ab jetzt anlassen */
+        if (radio_fail >= 2) { radio_keep_on = 1; mod_flag(0); } /* klappt nicht: Chip ab jetzt anlassen, Netzsuche wieder erlauben */
         radio_off = 0;
     }
 }
@@ -719,6 +912,7 @@ static void go_sleep(int disconnect)
 {
     if (!powersave || !last_fetch) return; /* erst nach der ersten Abfrage */
     if (disconnect && iv.NetDisconnect) {
+        wait_firmware_transfers();
         iv.NetDisconnect();
         /* NetDisconnect trennt nur, der Chip bliebe an und zöge im Schlaf Strom. */
         if (!radio_keep_on && iv.SetFlightMode) {
@@ -727,8 +921,15 @@ static void go_sleep(int disconnect)
             iv.SetFlightMode(1);
             flight_on = 1;
             radio_off = 1;
+        } else if (!radio_keep_on && mod_present()) {
+            /* Firmware 5.x mit SD-Mod: WLAN ganz aus. Ohne Mod öffneten die Dienste der Firmware dann die
+             * Netzsuche in einer Schleife; mit Mod sind sie stillgelegt und die Netzsuche blockiert. */
+            mod_flag(1);
+            netagent("wifi off");
+            wifi_off = 1;
+            radio_off = 1;
         }
-        /* Ohne Flugmodus (Firmware 5.x) bleibt der Funk an, nur getrennt. Ausprobiert und verworfen:
+        /* Ohne Flugmodus und ohne SD-Mod (Firmware 5.x) bleibt der Funk an, nur getrennt. Ausprobiert und verworfen:
          * "wifi off" (Dienste der Firmware öffnen die Netzsuche net_configurator, die bis zum nächsten
          * Takt in einer Schleife sucht: 5-10 % Akku pro Mal) und "net off" (die Firmware fragt mit
          * dem Dialog "WLAN einschalten?" und blockiert damit auch unsere Verbindung). */
@@ -750,6 +951,7 @@ static void tick(void)
 {
     time_t now = time(NULL);
     tick_start = clock_ms(CLOCK_MONOTONIC);
+    snapshot_pids();
     if (!powersave && iv.BanSleep) iv.BanSleep(fetch_interval() * 2 + 30);
     ensure_network();
 
@@ -837,6 +1039,7 @@ static int handler(int type, int p1, int p2)
         /* nach einem Absturz kann der Flugmodus noch an sein */
         if (iv.SetFlightMode && iv.IsFlightModeEnabled && (iv.IsFlightModeEnabled() & 0xff)) iv.SetFlightMode(0);
         if (!iv.SetFlightMode && powersave) netagent("net on"); /* falls eine ältere Version das Netzwerk aus ließ */
+        if (!iv.SetFlightMode && mod_present()) { mod_flag(1); netagent("wifi on"); } /* Netzsuche blockieren, solange die App läuft */
         load_layout_cache();
         draw_all();
         schedule_tick(300);
@@ -855,6 +1058,8 @@ static int handler(int type, int p1, int p2)
     case EVT_EXIT:
         /* Die Lesesoftware nicht im Flugmodus zurücklassen */
         if (flight_on || (iv.IsFlightModeEnabled && (iv.IsFlightModeEnabled() & 0xff))) iv.SetFlightMode(0);
+        if (wifi_off) { netagent("wifi on"); wifi_off = 0; } /* Lesesoftware nicht ohne WLAN zurücklassen */
+        mod_flag(0);
         return 1;
     }
     return 0;
