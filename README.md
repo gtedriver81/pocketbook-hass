@@ -17,7 +17,7 @@ You decide what appears where in a WYSIWYG designer in Home Assistant, with sepa
 
 - **Designer card** for Home Assistant (`custom:hassframe-designer`). You drag widgets on a grid and resize them.
   The preview is drawn by the same C code as the device, so it looks exactly like the e-ink screen.
-  Widgets: clock, date, weather, forecast, value, value list and text (Jinja templates allowed).
+  Widgets: clock, date, weather, forecast, value, value list, text (Jinja templates allowed) and Wi-Fi QR code (guests scan it with their phone camera; QR encoder: Project Nayuki, MIT).
 - **Portrait and landscape**, switchable from HA, each with its own layout.
 - **Front light** on/off and brightness, controlled from HA.
 - **Battery reporting**: the app reports `sensor.pocketbook_akku` and `binary_sensor.pocketbook_ladt` to HA.
@@ -186,16 +186,28 @@ when you read. A timer wakes it up for the next update.
   "Turn on Wi-Fi?" dialog that also blocks the app. The battery figures below were measured this way.
 - A **clock** widget on the page wakes the reader every minute. Without a clock it only wakes for the updates
   and at midnight (date).
-- After each wake-up the reader's firmware stays awake for about 1½ minutes before it goes back to sleep. So what
-  costs battery is the number of wake-ups, i.e. the **refresh interval**. Measured on a PocketBook Touch HD (PB631)
-  with the light off:
+- Before disconnecting, the app waits until the firmware's own background downloads (cloud sync, update check, …)
+  have finished, usually a second or two. Cutting them off used to keep the firmware busy for minutes afterwards.
+- Each wake-up costs a little battery (reconnecting Wi-Fi and 6–8 s of work), so the **refresh interval** sets battery
+  life. Measured on a PocketBook Touch HD (PB631, firmware 5.20) with the light off and no clock widget:
 
   | Refresh interval | Awake | Battery lasts about |
   |---|---|---|
-  | 10 min | ~18 % of the time | 3–4 days |
-  | 30 min | ~6 % | 4–5 days (0.9 %/h) |
+  | 15 min | 0–1 % of the time | ~10 days (0.4 %/h) |
+  | 30 min | 0–1 % | ~2 weeks (0.3 %/h) |
 
 - The best battery life: no clock widget and a refresh interval as long as you can accept (e.g. 60 min).
+
+#### Experimental: SD card mod for firmware 5.x
+
+[`tools/pb5-mod.sh`](tools/pb5-mod.sh) is for readers whose internal microSD card you can take out. It points the
+firmware's sync services (Dropbox, PocketBook Cloud, Send-to-PocketBook, update check, …) to a script that exits at
+once and keeps the network picker from opening while hassframe has switched Wi-Fi off on purpose. With the mod
+present, the app switches Wi-Fi off completely between updates. Only symlinks on partition 2 (`/ebrmain`) change;
+`sudo tools/pb5-mod.sh restore` puts the originals back (`status` shows the state). Make an image of the card first.
+
+Measured, it saves no clear extra battery over the default (0.41 %/h at 15 min vs. ~0.3 %/h at 30 min without it), and
+the reader's cloud sync and update check stop working while it is installed. So it is not needed.
 
 Power saving off = the reader never sleeps and Wi-Fi stays connected. That uses several percent of the battery
 per hour, so only use it on a USB power supply.

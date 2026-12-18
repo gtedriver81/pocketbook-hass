@@ -17,7 +17,7 @@ Was wo erscheint, legst du in HA mit einem WYSIWYG-Designer fest, getrennt für 
 
 - **Designer-Karte** für Home Assistant (`custom:hassframe-designer`). Du ziehst Widgets auf ein Raster und änderst ihre Größe.
   Die Vorschau zeichnet derselbe C-Code wie das Gerät, sie sieht also genau aus wie das E-Ink-Display.
-  Widgets: Uhr, Datum, Wetter, Vorhersage, Wert, Werteliste und Text (auch mit Jinja-Templates).
+  Widgets: Uhr, Datum, Wetter, Vorhersage, Wert, Werteliste, Text (auch mit Jinja-Templates) und WLAN-QR-Code (Gäste scannen ihn mit der Handykamera; QR-Encoder: Project Nayuki, MIT).
 - **Hoch- und Querformat**, umschaltbar aus HA, jeweils mit eigenem Layout.
 - **Beleuchtung** an/aus und Helligkeit, gesteuert aus HA.
 - **Akkumeldung**: Die App meldet `sensor.pocketbook_akku` und `binary_sensor.pocketbook_ladt` an HA.
@@ -176,16 +176,28 @@ Ein Timer weckt ihn zur nächsten Aktualisierung.
   die Netzwerksuche (5–10 % Akku pro Mal), bei ausgeschaltetem Netzwerk fragt sie „WLAN einschalten?" und blockiert damit
   auch die App. Die Akkuwerte unten sind so gemessen.
 - Ein **Uhr**-Widget auf der Seite weckt den Reader jede Minute. Ohne Uhr wacht er nur zu den Aktualisierungen und um Mitternacht (Datum) auf.
-- Nach jedem Aufwachen bleibt die Firmware des Readers noch etwa 1½ Minuten wach, bevor sie wieder schläft. Den Akku
-  kostet also die Zahl der Weckvorgänge, und die bestimmt die **Aktualisierung**. Gemessen auf einem PocketBook Touch HD (PB631)
-  mit ausgeschaltetem Licht:
+- Vor dem Trennen wartet die App, bis die eigenen Hintergrund-Downloads der Firmware (Cloud-Sync, Update-Prüfung …)
+  fertig sind, meist ein bis zwei Sekunden. Wurden sie abgeschnitten, blieb die Firmware danach minutenlang beschäftigt.
+- Jedes Aufwachen kostet etwas Akku (WLAN verbinden und 6–8 s Arbeit), die **Aktualisierung** bestimmt also die
+  Laufzeit. Gemessen auf einem PocketBook Touch HD (PB631, Firmware 5.20) mit ausgeschaltetem Licht und ohne Uhr-Widget:
 
   | Aktualisierung alle | Wach | Akku hält etwa |
   |---|---|---|
-  | 10 min | ~18 % der Zeit | 3–4 Tage |
-  | 30 min | ~6 % | 4–5 Tage (0,9 %/h) |
+  | 15 min | 0–1 % der Zeit | ~10 Tage (0,4 %/h) |
+  | 30 min | 0–1 % | ~2 Wochen (0,3 %/h) |
 
 - Am längsten hält der Akku ohne Uhr-Widget und mit einer Aktualisierung so selten wie für dich vertretbar (z. B. 60 min).
+
+#### Experimentell: SD-Mod für Firmware 5.x
+
+[`tools/pb5-mod.sh`](tools/pb5-mod.sh) ist für Reader, deren interne microSD-Karte du herausnehmen kannst. Es legt die
+Sync-Dienste der Firmware (Dropbox, PocketBook Cloud, Send-to-PocketBook, Update-Prüfung …) still und verhindert, dass
+die Netzwerksuche aufgeht, solange hassframe das WLAN absichtlich ausgeschaltet hat. Mit der Mod schaltet die App das
+WLAN zwischen den Aktualisierungen ganz aus. Geändert werden nur Symlinks auf Partition 2 (`/ebrmain`);
+`sudo tools/pb5-mod.sh restore` stellt den Originalzustand wieder her (`status` zeigt ihn an). Vorher ein Abbild der Karte machen.
+
+Gemessen spart sie gegenüber dem Standard keinen klaren zusätzlichen Akku (0,41 %/h bei 15 min gegenüber ~0,3 %/h bei
+30 min ohne Mod), und Cloud-Sync und Update-Prüfung des Readers funktionieren nicht, solange sie installiert ist. Nötig ist sie also nicht.
 
 Energiesparen aus = der Reader schläft nie und das WLAN bleibt verbunden. Das kostet mehrere Prozent Akku pro Stunde,
 also nur mit USB-Netzteil verwenden.
